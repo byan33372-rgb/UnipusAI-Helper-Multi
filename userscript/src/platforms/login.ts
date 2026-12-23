@@ -20,8 +20,38 @@ export interface LoginProbeOptions {
 }
 
 const DEFAULT_LOGIN_PATH_RE = /\/(?:login|signin|sign-in|passport|sso|auth)(?:\/|$)/i;
-const ACCOUNT_FIELDS = ['userName', 'username', 'nickname', 'name', 'realName', 'account', 'mobile'];
-const TOKEN_LIKE_RE = /^[A-Za-z0-9_-]{40,}$/;
+const ACCOUNT_FIELDS = ['userName', 'username', 'nickname', 'name', 'realName', 'account', 'mobile', 'displayName'];
+/** 这些 storage key 只用于判断「有登录态」，绝不解析成展示名（值本身是凭据）。 */
+const CREDENTIAL_STORAGE_KEYS = new Set([
+  'Authorization',
+  'authorization',
+  'token',
+  'access_token',
+  'accessToken',
+  'refresh_token',
+  'refreshToken',
+  'id_token',
+]);
+/** 看起来像凭据的字符串一律不当作展示名：长随机串 / JWT（带点）/ Bearer 前缀。 */
+const TOKEN_LIKE_RE = /^(?:Bearer\s+)?[A-Za-z0-9._~+/=-]{40,}$/i;
+const JWT_LIKE_RE = /^eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
+/** 导航/通用菜单文案：不能当成账号展示名。 */
+const GENERIC_ACCOUNT_TEXT_RE =
+  /^(?:登录|注册|退出登录|退出|首页|设置|个人中心|我的|帮助|客服|下载|APP|返回|上一页|下一页|更多|全部课程|消息|通知)$/i;
+
+function looksLikeCredential(value: string): boolean {
+  const text = value.trim();
+  return !text || TOKEN_LIKE_RE.test(text) || JWT_LIKE_RE.test(text);
+}
+
+function usableAccountLabel(value: unknown): string {
+  const text = String(value ?? '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (text.length < 1 || text.length > 40) return '';
+  if (looksLikeCredential(text) || GENERIC_ACCOUNT_TEXT_RE.test(text)) return '';
+  return text;
+}
 
 function cookieNames(win: Window | null): string[] {
   try {
@@ -44,6 +74,7 @@ function storageValue(win: Window | null, key: string): string {
 
 function readAccountFromStorage(win: Window | null, keys: readonly string[]): string {
   for (const key of keys) {
+    if (CREDENTIAL_STORAGE_KEYS.has(key)) continue;
     const raw = storageValue(win, key);
     if (!raw || raw.length > 20_000) continue;
     try {
@@ -56,9 +87,8 @@ function readAccountFromStorage(win: Window | null, keys: readonly string[]): st
             : record;
         for (const field of ACCOUNT_FIELDS) {
           const value = nested[field];
-          if (typeof value === 'string' && value.trim() && !TOKEN_LIKE_RE.test(value.trim())) {
-            return value.trim().slice(0, 40);
-          }
+          const label = usableAccountLabel(typeof value === 'string' ? value : '');
+          if (label) return label;
         }
       }
     } catch {
@@ -79,10 +109,8 @@ function readVisibleAccount(doc: Document | null, selectors: readonly string[], 
     }
     for (const element of elements) {
       if (!isReallyVisible(element, win)) continue;
-      const text = String((element as HTMLElement).innerText ?? element.textContent ?? '')
-        .replace(/\s+/g, ' ')
-        .trim();
-      if (text.length >= 1 && text.length <= 40 && !TOKEN_LIKE_RE.test(text)) return text;
+      const label = usableAccountLabel((element as HTMLElement).innerText ?? element.textContent ?? '');
+      if (label) return label;
     }
   }
   return '';
@@ -118,12 +146,11 @@ export function readPageLoginState(
   const cookieHit = (options.cookieNames ?? []).some((name) => presentCookies.has(name));
   const storageKeys = options.storageKeys ?? [];
   const storageHit = storageKeys.some((key) => storageValue(win, key).length > 0);
+  const visibleAccount = readVisibleAccount(doc, options.userSelectors ?? [], win);
+  const storedAccount = readAccountFromStorage(win, storageKeys);
+  const loggedIn = cookieHit || storageHit || Boolean(visibleAccount);
   const accountLabel =
-    readVisibleAccount(doc, options.userSelectors ?? [], win) ||
-    readAccountFromStorage(win, storageKeys) ||
-    (cookieHit || storageHit ? '已登录' : '未登录');
-
-  const loggedIn = cookieHit || storageHit || Boolean(readVisibleAccount(doc, options.userSelectors ?? [], win));
+    visibleAccount || storedAccount || (loggedIn ? '已登录' : '未登录');
   return {
     loggedIn,
     accountLabel,

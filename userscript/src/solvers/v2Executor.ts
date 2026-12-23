@@ -662,7 +662,10 @@ export class V2AnswerExecutor {
     let success = 0;
     for (let index = 0; index < inputs.length; index += 1) {
       if (signal?.aborted) return false;
-      if (fillTextInputVerified(inputs[index], values[index], this.win)) success += 1;
+      // 截断下沉到统一写入入口：TEXT / 填空 / 匹配等所有经过 _fillInputs 的题型
+      // 都按输入框实际字数上限（maxlength 与 data-count 取最小）截断。
+      const value = this._fitTextLimit(inputs[index], values[index]);
+      if (fillTextInputVerified(inputs[index], value, this.win)) success += 1;
     }
     if (success !== inputs.length) {
       this.log(`  填空写入成功 ${success}/${inputs.length}，保留未完成`);
@@ -1648,13 +1651,23 @@ export class V2AnswerExecutor {
       }
     }
     if (values.length !== inputs.length || values.some((value) => !value.trim())) return false;
-    values = values.map((value, index) => this._fitTextLimit(inputs[index], value));
     return this._fillInputs(inputs, values, signal);
   }
 
-  /** 平台有字数上限时先截断，否则受控组件会截回原值、写入校验永远失败。 */
-  private _fitTextLimit(input: AnyInput, value: string): string {
-    const max = textAnswerMaxLength(input);
+  /**
+   * 平台有字数上限时先截断，否则受控组件会截回原值、写入校验永远失败。
+   *
+   * `fallbackLimit`：输入框没有任何声明上限时的兜底上限（My Voice 固定 500 字）；
+   * 一旦页面声明了 `maxlength` / `data-count`，取声明值与兜底值中更严格者。
+   */
+  private _fitTextLimit(input: AnyInput, value: string, fallbackLimit = 0): string {
+    const declared = textAnswerMaxLength(input);
+    const max =
+      fallbackLimit > 0
+        ? declared > 0
+          ? Math.min(fallbackLimit, declared)
+          : fallbackLimit
+        : declared;
     if (!max || value.length <= max) return value;
     const fitted = limitTextAnswer(value, max);
     this.log(`  答案 ${value.length} 字超过平台上限 ${max}，已截断为 ${fitted.length} 字`);
@@ -1664,7 +1677,7 @@ export class V2AnswerExecutor {
   async _fillMyVoiceText(question: Question, answer: string, signal?: AbortSignal): Promise<boolean> {
     const inputs = inputList(question, this.win);
     if (!inputs.length) return false;
-    const value = limitTextAnswer(cleanDirectTextAnswer(answer), 500);
+    const value = this._fitTextLimit(inputs[0], cleanDirectTextAnswer(answer), 500);
     if (!value.trim()) return false;
     if (!fillTextInputVerified(inputs[0], value, this.win)) return false;
     return this._waitMyVoiceUpload(question, value, signal);

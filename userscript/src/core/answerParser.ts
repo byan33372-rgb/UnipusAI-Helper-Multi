@@ -565,18 +565,41 @@ export function cleanDirectTextAnswer(answer: unknown): string {
   return text.trim();
 }
 
+/** 句末标点：英文 `. ! ?` 与中文 `。 ！ ？ ； …`（不含逗号等句内停顿）。 */
+const SENTENCE_END_RE = /[.!?。！？；;…]/;
+
 export function limitTextAnswer(answer: unknown, maxChars: number): string {
   const text = String(answer ?? '')
     .replace(/\s+/g, ' ')
     .trim();
-  if (text.length <= maxChars) return text;
-  const clipped = text.slice(0, maxChars).replace(/\s+$/, '');
-  const sentenceEnd = Math.max(
-    clipped.lastIndexOf('.'),
-    clipped.lastIndexOf('!'),
-    clipped.lastIndexOf('?'),
-  );
-  if (sentenceEnd >= maxChars * 0.6) return clipped.slice(0, sentenceEnd + 1);
+  const limit = Math.trunc(Number(maxChars));
+  if (!Number.isFinite(limit) || limit <= 0) return '';
+  if (text.length <= limit) return text;
+  const clipped = text.slice(0, limit).replace(/\s+$/, '');
+  if (!clipped) return '';
+
+  // 1) 优先在句末截断：中英文句末标点都认，且至少保留一半长度才有意义。
+  let sentenceEnd = -1;
+  for (let index = clipped.length - 1; index >= 0; index -= 1) {
+    if (SENTENCE_END_RE.test(clipped[index])) {
+      sentenceEnd = index;
+      break;
+    }
+  }
+  if (sentenceEnd >= 0 && sentenceEnd + 1 >= limit * 0.5) {
+    return clipped.slice(0, sentenceEnd + 1).trimEnd();
+  }
+
+  // 2) 英文避免把单词拦腰截断：截断点前后都是字母数字时回退到最近的空白。
+  const lastChar = clipped.charAt(clipped.length - 1);
+  const nextChar = text.charAt(clipped.length);
+  if (/[A-Za-z0-9]/.test(lastChar) && /[A-Za-z0-9]/.test(nextChar)) {
+    const space = clipped.lastIndexOf(' ');
+    if (space >= Math.floor(limit * 0.5)) {
+      const wordCut = clipped.slice(0, space).replace(/[\s,;:，；：、]+$/u, '');
+      if (wordCut) return wordCut;
+    }
+  }
   return clipped;
 }
 

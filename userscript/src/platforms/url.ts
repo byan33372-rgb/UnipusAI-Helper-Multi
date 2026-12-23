@@ -24,6 +24,16 @@ export function pathOf(url: string | null | undefined): string {
   }
 }
 
+/** 路径 + 查询 + hash 路由（知到/雨课堂大量使用 hash 路由区分目录与任务页）。 */
+export function routeOf(url: string | null | undefined): string {
+  try {
+    const parsed = new URL(String(url ?? ''));
+    return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+  } catch {
+    return '';
+  }
+}
+
 export function sameHost(a: string, b: string): boolean {
   const hostA = hostOf(a);
   const hostB = hostOf(b);

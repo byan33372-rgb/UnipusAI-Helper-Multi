@@ -1,8 +1,21 @@
 /**
- * 雨课堂（yuketang.cn）适配器配置。
+ * 雨课堂（yuketang.cn / yuketang.com）适配器配置。
  *
- * 当前 MVP 支持：页面识别、登录态、目录卡片扫描、标准 HTML5 视频自动播放。
- * 自动答题 / 文档课件完成暂不在范围内，会明确返回 skipped_unsupported。
+ * 当前支持：页面识别、登录态、目录卡片扫描、标准 HTML5 视频自动播放、
+ * 选择题/判断题/填空题自动作答（MVP）。
+ * 文档/课件与未适配题型会明确返回 skipped_unsupported。
+ *
+ * 选择器/路径基于 2026-12 开源项目真机侦察校准（v2 经典版 / pro lms /
+ * ai-workspace 新版学习空间）：
+ * - 目录/学习页：`/web/course-list`、`/v2/web/studentLog/<classroomId>`（`.logs-list` 条目、
+ *   `.activity__wrap` 子项、`h2` 标题、`.statistics-box .aside` 状态、`.tag use[xlink:href]` 类型）、
+ *   `/pro/lms/.../studycontent`（`.leaf-detail` / `.leaf-title` / `[class*=yuanquangou]`）、
+ *   `/ai-workspace/lms-graph/...`（`.nav-item-leaf-box` / `.leaf-item`）
+ * - 任务页：`/v2/web/xcloud/video-student`（`.video-box` / `.progress-wrap .text`）、
+ *   `/v2/web/iframe-exercise/...`（`.container-problem` / `.item-type` / `.list-unstyled-radio`）、
+ *   `/v2/web/studentCards/...`（课件，跳过）、`/lesson/fullscreen/v3/...`（直播，跳过）
+ * - 登录态：`sessionid` 单独即充分必要；`csrftoken` / `university_id` / `user_id` 匿名或
+ *   退出后也可能残留，不再作为登录依据。localStorage 的 `Authorization` 只查存在性。
  */
 
 import { createLinkPlatform } from './linkPlatform';
@@ -12,9 +25,16 @@ export const yuketangPlatform = createLinkPlatform({
   displayName: '雨课堂',
   hosts: ['yuketang.cn', 'yuketang.com'],
 
-  // 只检查存在性，不读取值。雨课堂登录后通常至少带 sessionid/university_id。
-  cookieNames: ['sessionid', 'university_id', 'user_id', 'csrftoken'],
-  storageKeys: ['YX_USER_INFO', 'yx_user_info', 'userInfo', 'user_info', 'yx-login-info'],
+  // 只检查存在性，不读取值；cookie 只认 sessionid，避免匿名 cookie 误判。
+  cookieNames: ['sessionid'],
+  storageKeys: [
+    'Authorization',
+    'YX_USER_INFO',
+    'yx_user_info',
+    'userInfo',
+    'user_info',
+    'yx-login-info',
+  ],
   userSelectors: [
     '[class*="userName"]',
     '[class*="user-name"]',
@@ -22,12 +42,25 @@ export const yuketangPlatform = createLinkPlatform({
     '[class*="avatar"]',
     '[class*="userInfo"]',
     '.user-info',
+    '.user-name',
+    '.nickname',
   ],
-  loginPathRe: /\/(?:login|signin|sign-in|passport|sso|auth)(?:\/|$)/i,
-  catalogPathRe: /(?:course-list|courselist|mycourse|course-detail|\/course\/|\/learn\/)/i,
-  taskPathRe: /(?:video|lesson|chapter|task|homework|quiz|exam|study|activity)/i,
+  loginPathRe: /\/(?:login|signin|sign-in|passport|sso|auth|pc\/login)(?:\/|$)/i,
+  // 「studycontent / studentLog / ai-workspace」是目录/学习页；任务页（xcloud、exercise 等）不在其中
+  catalogPathRe:
+    /(?:course-list|courselist|mycourse|course-detail|\/course\/|\/learn\/|\/studentLog(?:\/|$)|\/studycontent(?:\/|$)|\/pro\/lms\/(?!.*studycontent)|\/ai-workspace\/lms-graph|\/v2\/web\/index(?:\/|$))/i,
+  taskPathRe:
+    /(?:xcloud|video-student|ai-workspace|lms-graph|iframe-exercise|studentCards|student-lesson-report|fullscreen|video|lesson|chapter|task|homework|quiz|exam|activity|study)/i,
 
   catalogSelectors: [
+    // 雨课堂 v2 目录（studentLog）：每个条目里的 section 卡片 / 批量展开后的叶子节点
+    '.logs-list .content-box section',
+    '.activity__wrap',
+    // 雨课堂 pro lms / ai-workspace / 直播页叶子节点
+    '.leaf-detail',
+    '.leaf-item',
+    '.nav-item-leaf-box',
+    // 通用结构（保留启发式兜底）
     '[class*="lesson-item"]',
     '[class*="lessonItem"]',
     '[class*="chapter-item"]',
@@ -48,13 +81,46 @@ export const yuketangPlatform = createLinkPlatform({
     '[class*="courseItem"]',
     'li[class]',
   ],
-  titleSelectors: ['[class*="title"]', '[class*="name"]', '[class*="text"]', '.title', '.name', 'span', 'a'],
-  urlAllow: /(?:course|lesson|chapter|task|video|study|homework|quiz|exam|learn|content)/i,
+  // 雨课堂 v2 目录 / 批量区子项 / 新版学习空间目录项：DOM 中常没有 <a href>，靠点击打开
+  clickOnlySelectors: [
+    '.logs-list .content-box section',
+    '.leaf_list__wrap .activity__wrap',
+    '.activity__wrap',
+    '.leaf-detail',
+    '.leaf-item',
+    '.nav-item-leaf-box',
+  ],
+  titleSelectors: [
+    'h2',
+    '.leaf-title',
+    '.leaf-item-title',
+    '.title',
+    '.name',
+    '[class*="title"]',
+    '[class*="name"]',
+    '[class*="text"]',
+    'span',
+    'a',
+  ],
+  statusSelectors: [
+    '.statistics-box .aside',
+    '.progress-wrap .text',
+    '.progress',
+    '.status',
+    '.state',
+    '[class*="status"]',
+    '[class*="state"]',
+    '[class*="progress"]',
+    '[class*="finish"]',
+    '[class*="complete"]',
+  ],
+  urlAllow:
+    /(?:course|lesson|chapter|task|video|study|homework|quiz|exam|learn|content|studentLog|studentCards|xcloud|iframe-exercise|ai-workspace|lms-graph|activity|fullscreen)/i,
   maxTasks: 400,
 
-  quizReason: '雨课堂自动答题暂未适配；当前适配层只自动完成标准 HTML5 视频任务',
-  documentReason: '雨课堂文档/课件任务暂未自动完成，请手动阅读',
+  quizReason: '雨课堂当前页面题型暂未适配（仅支持选择/判断/填空）',
+  documentReason: '雨课堂文档/课件任务暂未适配，请手动阅读',
   capabilities: {
-    supportedTaskKinds: ['video'],
+    supportedTaskKinds: ['video', 'quiz', 'homework'],
   },
 });

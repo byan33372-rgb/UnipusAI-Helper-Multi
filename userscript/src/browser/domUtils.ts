@@ -375,29 +375,57 @@ export function setReactInputValue(
   return el.value;
 }
 
+const COUNTER_LIMIT_RE = /(\d+)\s*\/\s*(\d+)/;
+
+function counterLimitOf(element: Element): number {
+  const match = COUNTER_LIMIT_RE.exec(element.getAttribute('data-count') ?? '');
+  const limit = Number(match?.[2] ?? 0);
+  return Number.isFinite(limit) && limit > 0 ? Math.trunc(limit) : 0;
+}
+
 /**
  * 读出文本框的字数上限，读不到返回 0。
  *
- * 取舍：先看 `maxlength`；平台还有 `data-count="0/1000"` 这类字数统计节点，
- * 它和输入框在同一 `question-inputbox` 里，所以向上找三层容器。
- * 超过上限时平台会把受控组件的 state 截回去，导致写入校验永远失败并卡住重试。
+ * 取所有约束中的**最小值**：
+ * - 输入框自身的 `maxlength`（原生属性）；
+ * - 输入框自身或附近 `data-count="0/1000"` 字数统计节点的上限（向上最多找三层容器，
+ *   统计节点可以是输入框的祖先、同一父节点下的兄弟，或单输入框容器里的任意位置）。
+ *
+ * 两者冲突时以更严格者为准：平台受控组件会把超出部分截回，不提前按最小上限截断
+ * 会导致写入校验永远失败并卡住重试。
  */
 export function textAnswerMaxLength(
   el: HTMLInputElement | HTMLTextAreaElement | null | undefined,
 ): number {
   if (!el) return 0;
+  const limits: number[] = [];
   const declared = Number(el.maxLength);
-  if (Number.isFinite(declared) && declared > 0) return declared;
+  if (Number.isFinite(declared) && declared > 0) limits.push(Math.trunc(declared));
+  const ownLimit = counterLimitOf(el);
+  if (ownLimit > 0) limits.push(ownLimit);
+
+  const collect = (root: Element): void => {
+    const counters: Element[] = [];
+    if (root.hasAttribute('data-count')) counters.push(root);
+    counters.push(...root.querySelectorAll('[data-count]'));
+    if (!counters.length) return;
+    const holder = root.querySelectorAll('input, textarea');
+    const soleInput = holder.length === 1 && holder[0] === el;
+    for (const counter of counters) {
+      if (!counter.contains(el) && counter.parentElement !== el.parentElement && !soleInput) {
+        continue;
+      }
+      const limit = counterLimitOf(counter);
+      if (limit > 0) limits.push(limit);
+    }
+  };
+
   let node: Element | null = el.parentElement;
   for (let depth = 0; node && depth < 3; depth += 1) {
-    for (const counter of node.querySelectorAll('[data-count]')) {
-      if (!counter.contains(el)) continue;
-      const match = /(\d+)\s*\/\s*(\d+)/.exec(counter.getAttribute('data-count') ?? '');
-      if (match) return Number(match[2]);
-    }
+    collect(node);
     node = node.parentElement;
   }
-  return 0;
+  return limits.length ? Math.min(...limits) : 0;
 }
 
 /** 多次尝试写入并校验 `value.trim() === expected.trim()`。 */

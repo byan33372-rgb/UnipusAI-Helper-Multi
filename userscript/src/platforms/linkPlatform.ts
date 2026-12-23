@@ -10,7 +10,8 @@ import { isReallyVisible } from '../browser/domUtils';
 import { hasVisiblePasswordForm, readPageLoginState } from './login';
 import { scanCatalogCards, type CardScanProfile } from './dom';
 import { playMediaToEnd } from './media';
-import { currentHref, pathOf } from './url';
+import { solveQuizPage } from './quizSolver';
+import { currentHref, pathOf, routeOf } from './url';
 import type { PageKind } from '../browser/playerDetect';
 import type { CatalogTask } from '../types/models';
 import type {
@@ -37,6 +38,12 @@ export interface LinkPlatformConfig {
   catalogPathRe: RegExp;
   taskPathRe: RegExp;
   catalogSelectors: readonly string[];
+  /**
+   * 允许「没有 href 的可点击卡片」的目录选择器（雨课堂 v2 / 知到的目录项
+   * 点击后由 SPA 路由或新开标签打开，DOM 里没有 `<a href>`）。
+   * 只对这里列出的明确选择器放开，泛化兜底选择器仍要求有链接。
+   */
+  clickOnlySelectors?: readonly string[];
   titleSelectors?: readonly string[];
   statusSelectors?: readonly string[];
   unitSelectors?: readonly string[];
@@ -47,27 +54,43 @@ export interface LinkPlatformConfig {
   capabilities?: Partial<PlatformCapabilities>;
 }
 
+/** 只认可见元素：目录页里隐藏的弹窗/输入框不能把页面误判成任务页。 */
+function hasVisibleMatch(
+  doc: Document | null,
+  win: Window | null,
+  selector: string,
+): boolean {
+  if (!doc) return false;
+  try {
+    return [...doc.querySelectorAll(selector)].some((element) => isReallyVisible(element, win));
+  } catch {
+    return false;
+  }
+}
+
+/** 明确的答题页容器（不含泛化的 textarea / question class，避免误伤目录页搜索框）。 */
+const STRONG_QUIZ_SELECTOR =
+  '.subject_node, .q_main, #playTopic-dialog, [class*="topic-dialog"], .container-problem, .problem-box, [class*="quiz"], [class*="exam"], [class*="homework"]';
+const WEAK_QUIZ_SELECTOR = '[class*="question"], textarea';
+const CATALOG_LINK_SELECTOR = 'a[href], [data-url], [data-href], [data-link]';
+
 function pageKindFrom(
   config: LinkPlatformConfig,
   win: Window | null,
   doc: Document | null,
 ): PlatformPageKind {
   if (!doc && !win) return 'other';
-  const path = pathOf(currentHref(win));
+  const href = currentHref(win);
+  const path = pathOf(href);
+  const route = routeOf(href) || path;
   if (config.loginPathRe.test(path) || hasVisiblePasswordForm(doc, win)) return 'login';
 
-  const hasMedia = Boolean(
-    doc?.querySelector('video, audio'),
-  );
-  const hasQuiz = Boolean(
-    doc?.querySelector(
-      '[class*="question"], [class*="quiz"], [class*="exam"], [class*="homework"], textarea',
-    ),
-  );
-  if (hasMedia || hasQuiz) return 'task';
+  // 视频/音频媒体元素与明确答题容器最优先：学习页同时带目录树与播放器时按任务页处理。
+  if (hasVisibleMatch(doc, win, 'video, audio')) return 'task';
+  if (hasVisibleMatch(doc, win, STRONG_QUIZ_SELECTOR)) return 'task';
 
-  if (config.catalogPathRe.test(path)) return 'catalog';
-  if (config.taskPathRe.test(path)) return 'task';
+  if (config.catalogPathRe.test(route)) return 'catalog';
+  if (config.taskPathRe.test(route)) return 'task';
 
   for (const selector of config.catalogSelectors) {
     let elements: Element[];
@@ -76,8 +99,22 @@ function pageKindFrom(
     } catch {
       continue;
     }
-    if (elements.some((element) => isReallyVisible(element, win))) return 'catalog';
+    // 目录兜底只认可含链接/数据链接的可见条目：播放器外壳、空容器不算目录
+    if (
+      elements.some(
+        (element) =>
+          isReallyVisible(element, win) &&
+          (element.matches(CATALOG_LINK_SELECTOR) || Boolean(element.querySelector(CATALOG_LINK_SELECTOR))),
+      )
+    ) {
+      return 'catalog';
+    }
   }
+  // 无链接的可点击目录卡片（雨课堂 v2 / 知到 SPA）
+  for (const selector of config.clickOnlySelectors ?? []) {
+    if (hasVisibleMatch(doc, win, selector)) return 'catalog';
+  }
+  if (hasVisibleMatch(doc, win, WEAK_QUIZ_SELECTOR)) return 'task';
   return 'other';
 }
 
@@ -88,13 +125,19 @@ function classify(kind: PlatformPageKind): PageKind {
   return 'other';
 }
 
-function inferTaskKind(doc: Document | null): CatalogTask['task_kind'] {
+function inferTaskKind(doc: Document | null, win: Window | null): CatalogTask['task_kind'] {
   if (!doc) return 'unknown';
-  if (doc.querySelector('video, audio')) return 'video';
-  if (doc.querySelector('[class*="question"], [class*="quiz"], [class*="exam"], textarea')) {
+  if (hasVisibleMatch(doc, win, 'video, audio')) return 'video';
+  if (hasVisibleMatch(doc, win, STRONG_QUIZ_SELECTOR) || hasVisibleMatch(doc, win, WEAK_QUIZ_SELECTOR)) {
     return 'quiz';
   }
-  if (doc.querySelector('[class*="ppt"], [class*="pdf"], [class*="document"], [class*="courseware"]')) {
+  if (
+    hasVisibleMatch(
+      doc,
+      win,
+      '[class*="ppt"], [class*="pdf"], [class*="document"], [class*="courseware"], [class*="kejian"]',
+    )
+  ) {
     return 'document';
   }
   return 'unknown';
@@ -109,10 +152,12 @@ function unsupportedReason(config: LinkPlatformConfig, kind: CatalogTask['task_k
 export function createLinkPlatform(config: LinkPlatformConfig): PlatformAdapter {
   const profile: CardScanProfile = {
     selectors: config.catalogSelectors,
+    clickOnlySelectors: config.clickOnlySelectors,
     titleSelectors: config.titleSelectors,
     statusSelectors: config.statusSelectors,
     unitSelectors: config.unitSelectors,
     urlAllow: config.urlAllow,
+    allowedHosts: config.hosts,
     maxTasks: config.maxTasks,
   };
 
@@ -175,7 +220,7 @@ export function createLinkPlatform(config: LinkPlatformConfig): PlatformAdapter 
 
     async solveCurrentPage(context: PlatformSolveContext): Promise<PlatformSolveResult> {
       if (context.signal?.aborted) return { outcome: 'error', reason: '已停止' };
-      const kind = context.task?.task_kind ?? inferTaskKind(context.doc ?? null);
+      const kind = context.task?.task_kind ?? inferTaskKind(context.doc ?? null, context.win ?? null);
       if (kind === 'video') {
         const result = await playMediaToEnd(context.doc ?? null, {
           win: context.win,
@@ -186,6 +231,26 @@ export function createLinkPlatform(config: LinkPlatformConfig): PlatformAdapter 
         return result.ok
           ? { outcome: 'done', reason: result.reason }
           : { outcome: 'error', reason: result.reason || '视频未能播放完成' };
+      }
+      if (kind === 'quiz' || kind === 'homework') {
+        const quiz = await solveQuizPage({
+          doc: context.doc,
+          win: context.win,
+          platformId: config.id,
+          platformName: config.displayName,
+          quizReason: config.quizReason,
+          signal: context.signal,
+          logger: context.logger,
+          askAi: context.askAi,
+        });
+        if (quiz.outcome === 'skipped_unsupported') {
+          return {
+            outcome: 'skipped_unsupported',
+            reason: quiz.reason || config.quizReason,
+            question_types: quiz.question_types,
+          };
+        }
+        return quiz;
       }
       return { outcome: 'skipped_unsupported', reason: unsupportedReason(config, kind) };
     },

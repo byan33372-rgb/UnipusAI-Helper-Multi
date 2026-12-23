@@ -875,6 +875,33 @@ describe('dom utilities', () => {
     expect(textAnswerMaxLength(null)).toBe(0);
   });
 
+  it('textAnswerMaxLength takes the strictest of maxlength and data-count counters', () => {
+    const { doc } = createWindow(`
+      <div class="question-inputbox"><div class="question-inputbox-body">
+        <div data-count="0/1000" class="question-inputbox-input-container">
+          <textarea id="both" maxlength="300"></textarea>
+          <textarea id="loose" maxlength="2000"></textarea>
+        </div>
+      </div></div>
+      <div class="question-inputbox"><div class="question-inputbox-body">
+        <textarea id="sibling" maxlength="800"></textarea>
+        <div data-count="0/600" class="counter"></div>
+      </div></div>
+      <div data-count="0/120"><textarea id="wrapped"></textarea></div>
+      <textarea id="self" data-count="0/90"></textarea>
+    `);
+    // maxlength 300 < data-count 1000 → 取更严格的 300
+    expect(textAnswerMaxLength(doc.getElementById('both') as HTMLTextAreaElement)).toBe(300);
+    // maxlength 2000 > data-count 1000 → 取更严格的 1000
+    expect(textAnswerMaxLength(doc.getElementById('loose') as HTMLTextAreaElement)).toBe(1000);
+    // 同级字数统计节点与 maxlength 取最小
+    expect(textAnswerMaxLength(doc.getElementById('sibling') as HTMLTextAreaElement)).toBe(600);
+    // 直接包住输入框的 data-count 容器
+    expect(textAnswerMaxLength(doc.getElementById('wrapped') as HTMLTextAreaElement)).toBe(120);
+    // data-count 写在输入框自身
+    expect(textAnswerMaxLength(doc.getElementById('self') as HTMLTextAreaElement)).toBe(90);
+  });
+
   it('setReactInputValue uses the element realm prototype setter', () => {
     const { win, doc } = createWindow('<input id="answer" />');
     const input = doc.getElementById('answer') as HTMLInputElement;

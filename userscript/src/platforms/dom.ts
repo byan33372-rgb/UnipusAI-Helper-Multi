@@ -10,15 +10,31 @@ import type { CatalogTask, TaskStatus } from '../types/models';
 import type { PlatformId, PlatformTaskKind } from './types';
 
 export const STATUS_TEXT_PATTERNS: ReadonlyArray<[TaskStatus, RegExp]> = [
-  // 「未完成」包含「完成」，必须先于 done 判 todo
-  ['todo', /未完成|未开始|未学习|待学习|去学习|开始学习|未通过/],
+  // 「未完成」包含「完成」，必须先于 done 判 todo；「未读/未发言」同理
+  ['todo', /未完成|未开始|未学习|未读|未发言|待学习|去学习|开始学习|未通过/],
   ['doing', /进行中|学习中|继续学习|待继续|已开始/],
-  ['done', /已完成|已学完|已通过|已看完|已学习|完成/],
+  ['done', /已完成|已学完|已读|已发言|已回复|已通过|已看完|已学习|完成/],
 ];
 
-const MEDIA_TEXT_RE = /视频|video|观看|播放|微课|录播/i;
-const QUIZ_TEXT_RE = /测验|测试|作业|考试|quiz|exam|homework|习题|答题/i;
-const DOC_TEXT_RE = /文档|课件|ppt|pdf|资料|阅读|图文/i;
+const MEDIA_TEXT_RE = /视频|音频|video|audio|观看|播放|微课|录播|shipin/i;
+const QUIZ_TEXT_RE =
+  /测验|测试|作业|考试|quiz|exam|homework|习题|答题|练习|测评|zuoye|lianxi|ceping/i;
+const DOC_TEXT_RE = /文档|课件|ppt|pdf|资料|阅读|图文|kejian/i;
+/** 雨课堂考试（kaoshi）区域不自动作答；标题含「考试」也按未适配处理。 */
+const EXAM_TEXT_RE = /考试|exam|kaoshi/i;
+
+/** 只认明确的完成图标，避免把含 finish/done 字样的外层容器误判为已完成。 */
+const FINISH_ICON_SELECTORS: readonly string[] = [
+  '.child-check',
+  '.time_icofinish',
+  '.icon-finish',
+  '.finished-icon',
+  '.finish-icon',
+  '[class*="yuanquangou"]',
+  'i[class*="finish"], i[class*="done"], i[class*="complete"]',
+  'span[class*="finish"], span[class*="done"], span[class*="complete"]',
+];
+const LOCK_ICON_SELECTORS: readonly string[] = ['.el-icon-lock', '.lock-icon', '.icon-lock'];
 
 export function compactText(element: Element | null | undefined): string {
   if (!element) return '';
@@ -82,7 +98,60 @@ export function statusFromText(text: string): { status: TaskStatus; statusText: 
     const match = pattern.exec(source);
     if (match) return { status, statusText: match[0] };
   }
+  // 数字进度：雨课堂「3/5」、知到「60%」这类没有「已完成/未开始」文案的状态列
+  const fraction = /(\d+)\s*\/\s*(\d+)/.exec(source);
+  if (fraction) {
+    const current = Number(fraction[1]);
+    const total = Number(fraction[2]);
+    if (Number.isFinite(current) && Number.isFinite(total) && total > 0) {
+      if (current >= total) return { status: 'done', statusText: fraction[0] };
+      if (current > 0) return { status: 'doing', statusText: fraction[0] };
+      return { status: 'todo', statusText: fraction[0] };
+    }
+  }
+  const percent = /(\d+(?:\.\d+)?)\s*%/.exec(source);
+  if (percent) {
+    const value = Number(percent[1]);
+    if (Number.isFinite(value)) {
+      if (value >= 100) return { status: 'done', statusText: percent[0] };
+      if (value > 0) return { status: 'doing', statusText: percent[0] };
+      return { status: 'todo', statusText: percent[0] };
+    }
+  }
   return { status: 'unknown', statusText: '' };
+}
+
+/** 文本状态读不出时，用进度条 aria-valuenow / 完成图标 / 锁定图标兜底。 */
+function statusFromCard(
+  node: Element,
+  statusSource: string,
+  win?: Window | null,
+): { status: TaskStatus; statusText: string } {
+  const byText = statusFromText(statusSource);
+  if (byText.status !== 'unknown') return byText;
+
+  for (const bar of safeQueryAll(node, '[role="progressbar"][aria-valuenow], [aria-valuenow]')) {
+    const raw = bar.getAttribute('aria-valuenow');
+    if (raw === null || raw.trim() === '') continue;
+    const value = Number(raw);
+    if (!Number.isFinite(value)) continue;
+    const rounded = `${Math.round(value)}%`;
+    if (value >= 100) return { status: 'done', statusText: rounded };
+    if (value > 0) return { status: 'doing', statusText: rounded };
+    return { status: 'todo', statusText: rounded };
+  }
+
+  for (const selector of FINISH_ICON_SELECTORS) {
+    if (safeQueryAll(node, selector).some((el) => isReallyVisible(el, win))) {
+      return { status: 'done', statusText: '已完成' };
+    }
+  }
+  for (const selector of LOCK_ICON_SELECTORS) {
+    if (safeQueryAll(node, selector).some((el) => isReallyVisible(el, win))) {
+      return { status: 'todo', statusText: '未解锁' };
+    }
+  }
+  return byText;
 }
 
 export function taskKindFromText(text: string, url = ''): PlatformTaskKind {
@@ -95,6 +164,43 @@ export function taskKindFromText(text: string, url = ''): PlatformTaskKind {
   if (MEDIA_TEXT_RE.test(source)) return 'video';
   if (DOC_TEXT_RE.test(source)) return 'document';
   return 'unknown';
+}
+
+/** 读取卡片上的类型标签（雨课堂 `.tag use[xlink:href]` 的 shipin/zuoye/... 与可见标签文字）。 */
+export function typeTagOf(node: Element): string {
+  const parts: string[] = [];
+  for (const el of safeQueryAll(node, '.tag, [class*="tag"]')) {
+    const text = compactText(el);
+    if (text && text.length <= 24 && !parts.includes(text)) parts.push(text);
+  }
+  for (const use of safeQueryAll(node, 'use')) {
+    const href = String(use.getAttribute('xlink:href') || use.getAttribute('href') || '');
+    const token = href
+      .replace(/^#/, '')
+      .replace(/^icon[-_]?/i, '')
+      .toLowerCase();
+    if (token && token.length <= 24 && !parts.includes(token)) parts.push(token);
+  }
+  return parts.join(' ');
+}
+
+/** 无 href 的可点击卡片：用 data-* 属性或标题生成稳定去重键。 */
+function clickKeyOf(node: Element, title: string): string {
+  for (const attr of [
+    'data-course-id',
+    'data-item-id',
+    'data-leaf-id',
+    'data-syllabus-id',
+    'data-video-id',
+    'data-id',
+    'data-key',
+  ]) {
+    const value = String(node.getAttribute(attr) ?? '').trim();
+    if (value) return `${attr}:${value}`;
+  }
+  const id = String(node.id ?? '').trim();
+  if (id) return `id:${id}`;
+  return `title:${title}`;
 }
 
 export function hashTaskId(platform: PlatformId, key: string): string {
@@ -110,6 +216,8 @@ export function hashTaskId(platform: PlatformId, key: string): string {
 export interface CardScanProfile {
   /** 任务卡片候选选择器；可包含较宽的 `[class*="task"]` 等。 */
   selectors: readonly string[];
+  /** 允许没有 `<a href>` 的可点击卡片选择器（仅限明确列出的平台结构）。 */
+  clickOnlySelectors?: readonly string[];
   /** 卡片内标题选择器，按顺序取第一个可见非空。 */
   titleSelectors?: readonly string[];
   /** 卡片内状态选择器；读不到时回退整卡文本。 */
@@ -118,8 +226,36 @@ export interface CardScanProfile {
   unitSelectors?: readonly string[];
   /** 只保留匹配该正则的链接（默认允许同源 http/https）。 */
   urlAllow?: RegExp;
+  /** 允许的站点域名后缀（通常传平台 hosts）；不传时只允许当前页面同源。 */
+  allowedHosts?: readonly string[];
   /** 单次扫描上限，默认 400。 */
   maxTasks?: number;
+}
+
+function hostAllowed(
+  href: string,
+  base: string,
+  allowedHosts?: readonly string[],
+): boolean {
+  let host = '';
+  try {
+    host = new URL(href).hostname.toLowerCase();
+  } catch {
+    return false;
+  }
+  let hosts: readonly string[] = allowedHosts ?? [];
+  if (!hosts.length) {
+    try {
+      hosts = [new URL(base).hostname.toLowerCase()];
+    } catch {
+      hosts = [];
+    }
+  }
+  if (!hosts.length) return true;
+  return hosts.some((allowed) => {
+    const suffix = String(allowed).toLowerCase();
+    return host === suffix || host.endsWith(`.${suffix}`);
+  });
 }
 
 const DEFAULT_TITLE_SELECTORS = [
@@ -200,47 +336,95 @@ export function scanCatalogCards(
   const unitSelectors = profile.unitSelectors ?? DEFAULT_UNIT_SELECTORS;
   const maxTasks = Math.max(1, Math.min(1000, Math.trunc(profile.maxTasks ?? 400)));
 
-  const byHref = new Map<string, { node: Element; href: string; title: string; textLength: number }>();
-  const ordered: Array<{ node: Element; href: string; title: string; textLength: number }> = [];
+  interface Candidate {
+    node: Element;
+    href: string;
+    key: string;
+    title: string;
+    textLength: number;
+  }
+  const byKey = new Map<string, Candidate>();
+  const ordered: Candidate[] = [];
+
+  const accept = (candidate: Candidate): void => {
+    const existing = byKey.get(candidate.key);
+    if (!existing) {
+      byKey.set(candidate.key, candidate);
+      ordered.push(candidate);
+    } else if (candidate.textLength < existing.textLength) {
+      // 嵌套卡片：用更短的叶子文本替换外层容器。
+      const index = ordered.indexOf(existing);
+      if (index >= 0) ordered[index] = candidate;
+      byKey.set(candidate.key, candidate);
+    }
+  };
+
+  const addNode = (node: Element, allowNoHref: boolean): void => {
+    if (!isReallyVisible(node, win)) return;
+    const fullText = compactText(node);
+    if (!fullText || fullText.length > 500) return;
+    const href = hrefOf(node, base);
+    if (href) {
+      if (!/^https?:/i.test(href)) return;
+      if (!hostAllowed(href, base, profile.allowedHosts)) return;
+      if (profile.urlAllow && !profile.urlAllow.test(href)) return;
+    } else if (!allowNoHref) {
+      return;
+    }
+    const title = titleOf(node, titleSelectors, win);
+    if (!title || NAV_TEXT_RE.test(title)) return;
+    const key = href ? `href:${href}` : `click:${clickKeyOf(node, title)}`;
+    accept({ node, href, key, title, textLength: fullText.length });
+  };
 
   for (const selector of profile.selectors) {
-    for (const node of safeQueryAll(doc, selector)) {
-      if (!isReallyVisible(node, win)) continue;
-      const fullText = compactText(node);
-      if (!fullText || fullText.length > 500) continue;
-      const href = hrefOf(node, base);
-      if (!href) continue;
-      if (!/^https?:/i.test(href)) continue;
-      if (profile.urlAllow && !profile.urlAllow.test(href)) continue;
-      const title = titleOf(node, titleSelectors, win);
-      if (!title || NAV_TEXT_RE.test(title)) continue;
-
-      const existing = byHref.get(href);
-      const candidate = { node, href, title, textLength: fullText.length };
-      if (!existing) {
-        byHref.set(href, candidate);
-        ordered.push(candidate);
-      } else if (candidate.textLength < existing.textLength) {
-        // 嵌套卡片：用更短的叶子文本替换外层容器。
-        const index = ordered.indexOf(existing);
-        if (index >= 0) ordered[index] = candidate;
-        byHref.set(href, candidate);
-      }
-      if (ordered.length >= maxTasks) break;
-    }
+    for (const node of safeQueryAll(doc, selector)) addNode(node, false);
     if (ordered.length >= maxTasks) break;
   }
 
-  return ordered.slice(0, maxTasks).map(({ node, href, title }, index) => {
+  // 无 href 的可点击卡片（雨课堂 v2 / 知到 SPA 目录）：只认明确列出的选择器，
+  // 并剔除包含其它候选的外层容器，避免「批量区父节点 + 子项」重复。
+  if (ordered.length < maxTasks && profile.clickOnlySelectors?.length) {
+    const clickNodes: Element[] = [];
+    for (const selector of profile.clickOnlySelectors) {
+      for (const node of safeQueryAll(doc, selector)) {
+        if (isReallyVisible(node, win)) clickNodes.push(node);
+      }
+    }
+    const innermost = clickNodes.filter(
+      (node) => !clickNodes.some((other) => other !== node && node.contains(other)),
+    );
+    for (const node of innermost) {
+      if (ordered.length >= maxTasks) break;
+      addNode(node, true);
+    }
+  }
+
+  return ordered.slice(0, maxTasks).map(({ node, href, key, title }, index) => {
+    // 状态：先读平台状态选择器，读不出再回退整卡文本
     const statusSource = statusSelectors
       .map((selector) => compactText(node.querySelector(selector)))
       .filter(Boolean)
       .join(' ');
-    const { status, statusText } = statusFromText(statusSource || compactText(node));
+    const { status, statusText } = statusFromCard(
+      node,
+      statusSource || compactText(node),
+      win,
+    );
     const unit = unitOf(node, unitSelectors, win);
-    const kind = taskKindFromText(title, href);
+    const tagText = typeTagOf(node);
+    const typeText = tagText
+      ? tagText
+      : safeQueryAll(node, '[class*="type"], [class*="kind"]')
+          .map((el) => compactText(el))
+          .filter((text) => text && text.length <= 24)
+          .join(' ');
+    // 标题/链接读不出题型时，再看卡片里的类型标签（雨课堂 .tag、知到题型标签等）
+    let kind = taskKindFromText(`${title} ${typeText}`, href);
+    // 考试区域（雨课堂 kaoshi / 标题含「考试」）不自动作答，按未适配处理
+    if (kind === 'quiz' && EXAM_TEXT_RE.test(`${title} ${typeText}`)) kind = 'unknown';
     const task: CatalogTask = {
-      id: hashTaskId(platform, href || `${unit}|${title}`),
+      id: hashTaskId(platform, key),
       l1_idx: index,
       l2_idx: 0,
       l1_title: title,
@@ -257,6 +441,7 @@ export function scanCatalogCards(
       url: href,
       task_kind: kind,
       platform,
+      _element: node,
       _directory_url: base,
     };
     return task;

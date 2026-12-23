@@ -103,6 +103,8 @@ export interface WorkbenchRunner {
   /** `GET /models` 拉取模型清单（可选：旧版 runner / 假实现可能未提供）。 */
   fetchApiModels?(overrides?: { base_url?: string; api_key?: string }): Promise<FetchModelsResult>;
   clearAnswerCache(): boolean;
+  /** 多平台：切换本地记录的当前活动账号（不改变平台真实 cookie 登录态）。 */
+  switchPlatformAccount?(accountId?: string): RunnerActionResult;
   clearLogs(): void;
   /** 导出当前页面结构快照（可选：旧版 runner / 测试假实现可能未提供）。 */
   exportPageStructure?(): Promise<PageStructureSnapshot | null> | PageStructureSnapshot | null;
@@ -530,7 +532,7 @@ export class WorkbenchUI {
     this._saveLayout();
   }
 
-  /** 注册油猴 / 脚本猫菜单命令（幂等；共 6 项高价值入口）。 */
+  /** 注册油猴 / 脚本猫菜单命令（幂等；共 7 项高价值入口）。 */
   registerMenuCommands(): void {
     if (this._menuRegistered) return;
     this._menuRegistered = true;
@@ -545,6 +547,18 @@ export class WorkbenchUI {
     });
     gmRegisterMenuCommand('快速处理当前页', () => {
       void this._runner.quickSolve();
+    });
+    gmRegisterMenuCommand('切换平台活动账号（仅本地记录）', () => {
+      const switched = this._runner.switchPlatformAccount?.() ?? {
+        ok: false,
+        error: '当前页面不是多平台适配页面',
+      };
+      this._toastMessage(
+        switched.ok
+          ? '已切换平台活动账号（不改变浏览器真实登录态）'
+          : switched.error || '暂无可切换的账号记录',
+        switched.ok ? 'success' : 'error',
+      );
     });
     gmRegisterMenuCommand('清除官方答案缓存', () => {
       const cleared = this._runner.clearAnswerCache();
@@ -2230,7 +2244,14 @@ export class WorkbenchUI {
           login?.accountLabel && login.accountLabel !== '已登录' && login.accountLabel !== '未登录'
             ? login.accountLabel
             : loginText;
-        this._platformBadge.title = `${platformName} · ${label}`;
+        const accounts = snapshot.platformAccounts ?? [];
+        const accountHint =
+          accounts.length > 1
+            ? ` · 本地记录 ${accounts.length} 个账号（菜单可切换活动账号，真实登录态以浏览器会话为准）`
+            : login?.source === 'cached'
+              ? '（本地记录，真实登录态以浏览器会话为准）'
+              : '';
+        this._platformBadge.title = `${platformName} · ${label}${accountHint}`;
         this._platformBadge.classList.toggle('is-logged-in', Boolean(login?.loggedIn));
         this._platformBadge.classList.toggle('is-logged-out', login ? !login.loggedIn : false);
       }

@@ -33,10 +33,15 @@ export interface PlatformLoginState {
 
 export interface PlatformLoginRecord {
   platformId: PlatformId;
+  /** 稳定账号 id（由平台 + 展示名派生，不含任何 token/cookie）。 */
+  accountId: string;
   loggedIn: boolean;
   accountLabel: string;
   updatedAt: number;
 }
+
+/** 写入登录态记录时的输入：`accountId` 缺省时由存储层按展示名派生。 */
+export type PlatformLoginInput = Omit<PlatformLoginRecord, 'accountId'> & { accountId?: string };
 
 export interface PlatformCapabilities {
   scan: boolean;
@@ -78,6 +83,8 @@ export interface PlatformSolveContext {
   signal?: AbortSignal;
   logger?: Logger;
   config?: UserConfig;
+  /** 可选：由调用方注入的大模型问答函数（测试可注入假实现；不传时按 config 自建客户端）。 */
+  askAi?: (prompt: string) => Promise<string | null>;
 }
 
 export interface PlatformSolveResult {

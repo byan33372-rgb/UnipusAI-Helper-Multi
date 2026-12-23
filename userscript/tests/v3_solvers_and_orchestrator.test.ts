@@ -486,6 +486,28 @@ describe('PublishAnswerExecutor', () => {
     expect(logs.join('\n')).toContain('超过平台上限 500');
   });
 
+  it('truncates fill-blank answers to each input maxlength before writing', async () => {
+    const { win, doc } = createWindow(`
+      <div data-ipublish-question-group-type="fill_blanks_group" id="g-fill-limit">
+        <div data-question-id="qfl" data-ipublish-question-type="fill_blanks">
+          <div class="editor-content">(1) ____ and (2) ____.</div>
+          <span data-dig-empty-id="b1"><input id="fl1" maxlength="3"></span>
+          <span data-dig-empty-id="b2"><input id="fl2" maxlength="4"></span>
+        </div>
+      </div>
+    `);
+    const logs: string[] = [];
+    const exec = new PublishAnswerExecutor({ win, log: (message: string) => logs.push(message) });
+    const question = parser(win).parseGroup(groupOf(doc, 'g-fill-limit'))[0];
+    expect(
+      await exec.executeGroup(groupOf(doc, 'g-fill-limit'), [question], ['practice\npatience']),
+    ).toBe(true);
+    expect((doc.querySelector('#fl1') as HTMLInputElement).value).toBe('pra');
+    expect((doc.querySelector('#fl2') as HTMLInputElement).value).toBe('pati');
+    expect(logs.join('\n')).toContain('超过平台上限 3');
+    expect(logs.join('\n')).toContain('超过平台上限 4');
+  });
+
   it('peeks dropdown candidates and selects via real option clicks', async () => {
     const { win, doc } = createWindow(`
       <div data-ipublish-question-group-type="fill_blanks_dropdown_group" id="g-dropdown">

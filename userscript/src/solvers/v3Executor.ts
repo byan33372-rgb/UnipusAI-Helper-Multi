@@ -1004,15 +1004,18 @@ export class PublishAnswerExecutor {
     const values = parseBankedAnswer(answer, count).map((value) => cleanText(value));
     if (values.length !== count || values.some((value) => !value)) return false;
 
-    const fields = (question.inputs ?? []).map((item) =>
+    const rawFields = (question.inputs ?? []).map((item) =>
       item && typeof item === 'object' && (item as Node).nodeType === 1
         ? nativeInput(item as Element)
         : null,
     );
-    if (fields.length !== count || fields.some((field) => !field)) return false;
+    if (rawFields.length !== count || rawFields.some((field) => !field)) return false;
+    const fields = rawFields as Array<HTMLInputElement | HTMLTextAreaElement>;
     for (let index = 0; index < fields.length; index += 1) {
       if (signal?.aborted) return false;
-      if (!fillTextInputVerified(fields[index], values[index], this.win)) return false;
+      // 填空字段同样受 maxlength / data-count 约束：先按最小上限截断再写入。
+      const value = this._fitTextLimit(fields[index], values[index]);
+      if (!fillTextInputVerified(fields[index], value, this.win)) return false;
     }
     return true;
   }

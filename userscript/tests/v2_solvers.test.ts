@@ -585,6 +585,93 @@ describe('V2AnswerExecutor', () => {
     expect(logs.join('\n')).toContain('超过平台上限 1000');
   });
 
+  it('TEXT yields to a controlled textarea that snaps values back to the strictest limit', async () => {
+    const { win, doc } = createWindow(`
+      <div class="layoutBody-container"><div class="question-inputbox">
+        <div class="question-inputbox-body">
+          <div data-count="0/1000" class="question-inputbox-input-container">
+            <textarea id="t1" maxlength="300"></textarea>
+          </div>
+        </div>
+      </div></div>
+    `);
+    const textarea = doc.querySelector('#t1') as HTMLTextAreaElement;
+    // 受控组件把超长写入截回 300 字：不提前按最小上限截断时 fillTextInputVerified 永远失败
+    textarea.addEventListener('input', () => {
+      if (textarea.value.length > 300) textarea.value = textarea.value.slice(0, 300);
+    });
+    const long = `${'sentence '.repeat(100)}End.`;
+    const logs: string[] = [];
+    const ok = await executor(win, { log: (message: string) => logs.push(message) }).execute(
+      {
+        number: 1,
+        text: '',
+        q_type: QuestionType.TEXT,
+        element: doc.querySelector('.layoutBody-container'),
+        inputs: [textarea],
+      },
+      long,
+    );
+    expect(ok).toBe(true);
+    expect(textarea.value.length).toBeGreaterThan(0);
+    expect(textarea.value.length).toBeLessThanOrEqual(300);
+    expect(long.startsWith(textarea.value)).toBe(true);
+    expect(logs.join('\n')).toContain('超过平台上限 300');
+  });
+
+  it('MY_VOICE_TEXT keeps the 500 cap but respects a stricter platform limit', async () => {
+    const { win, doc } = createWindow(`
+      <div class="layoutBody-container"><div class="question-multi-file-upload">
+        <div data-count="0/120"><textarea class="ant-input"></textarea></div>
+      </div></div>
+    `);
+    const textarea = doc.querySelector('textarea') as HTMLTextAreaElement;
+    const long = `${'word '.repeat(200)}End.`;
+    const logs: string[] = [];
+    const ok = await executor(win, { log: (message: string) => logs.push(message) }).execute(
+      {
+        number: 1,
+        text: '',
+        q_type: QuestionType.MY_VOICE_TEXT,
+        element: doc.querySelector('.layoutBody-container'),
+        inputs: [textarea],
+        blank_count: 1,
+      },
+      long,
+    );
+    expect(ok).toBe(true);
+    expect(textarea.value.length).toBeGreaterThan(0);
+    expect(textarea.value.length).toBeLessThanOrEqual(120);
+    expect(long.startsWith(textarea.value)).toBe(true);
+    expect(logs.join('\n')).toContain('超过平台上限 120');
+  });
+
+  it('MY_VOICE_TEXT still caps at 500 characters when the page declares no limit', async () => {
+    const { win, doc } = createWindow(`
+      <div class="layoutBody-container"><div class="question-multi-file-upload">
+        <textarea class="ant-input"></textarea>
+      </div></div>
+    `);
+    const textarea = doc.querySelector('textarea') as HTMLTextAreaElement;
+    const long = `${'word '.repeat(200)}End.`;
+    const logs: string[] = [];
+    const ok = await executor(win, { log: (message: string) => logs.push(message) }).execute(
+      {
+        number: 1,
+        text: '',
+        q_type: QuestionType.MY_VOICE_TEXT,
+        element: doc.querySelector('.layoutBody-container'),
+        inputs: [textarea],
+        blank_count: 1,
+      },
+      long,
+    );
+    expect(ok).toBe(true);
+    expect(textarea.value.length).toBeLessThanOrEqual(500);
+    expect(textarea.value.length).toBeGreaterThan(400);
+    expect(logs.join('\n')).toContain('超过平台上限 500');
+  });
+
   it('fills single/multiple choice, toggling only needed options', async () => {
     const { win, doc } = createWindow(`
       <div class="layoutBody-container"><div class="option-wrap">

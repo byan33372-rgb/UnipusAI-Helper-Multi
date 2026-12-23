@@ -294,6 +294,7 @@ class FakeRunner implements WorkbenchRunner {
     updateConfig: [] as Array<Partial<UserConfig>>,
     apiTests: 0,
     clearCache: 0,
+    switchAccount: 0,
     fetchModels: [] as Array<{ base_url?: string; api_key?: string }>,
     clearLogs: 0,
     startStudy: [] as Array<{
@@ -499,6 +500,11 @@ class FakeRunner implements WorkbenchRunner {
   clearAnswerCache(): boolean {
     this.calls.clearCache += 1;
     return true;
+  }
+
+  switchPlatformAccount(): RunnerActionResult {
+    this.calls.switchAccount += 1;
+    return { ok: false, error: '当前页面不是多平台适配页面' };
   }
 
   clearLogs(): void {
@@ -2366,18 +2372,19 @@ describe('WorkbenchUI', () => {
     ui.destroy();
   });
 
-  it('registers the six GM menu commands', async () => {
+  it('registers the seven GM menu commands', async () => {
     const adapter = new FakeGmAdapter();
     setGmAdapterForTest(adapter);
     const runner = new FakeRunner(makeSnapshot());
     const ui = new WorkbenchUI({ runner, win: ctx.win, doc: ctx.doc });
     ui.registerMenuCommands();
-    expect(adapter.menus.size).toBe(6);
+    expect(adapter.menus.size).toBe(7);
     expect([...adapter.menus.keys()]).toEqual([
       '显示 / 隐藏 U校园 AI 工作台',
       '折叠 / 展开 U校园 AI 工作台',
       '重置工作台位置',
       '快速处理当前页',
+      '切换平台活动账号（仅本地记录）',
       '清除官方答案缓存',
       '导出当前页面结构快照',
     ]);
@@ -2385,6 +2392,10 @@ describe('WorkbenchUI', () => {
     // 快速处理当前页 → runner.quickSolve()
     adapter.menus.get('快速处理当前页')?.();
     expect(runner.calls.quick).toBe(1);
+
+    // 切换平台活动账号 → runner.switchPlatformAccount()
+    adapter.menus.get('切换平台活动账号（仅本地记录）')?.();
+    expect(runner.calls.switchAccount).toBe(1);
 
     // 清除官方答案缓存 → runner.clearAnswerCache()
     adapter.menus.get('清除官方答案缓存')?.();

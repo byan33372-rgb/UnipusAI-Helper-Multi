@@ -203,6 +203,15 @@ describe('answer parsing helpers', () => {
     expect(limitTextAnswer('One sentence. Another sentence that is long', 20)).toBe('One sentence.');
     expect(limitTextAnswer('abcdefghijklmnopqrstuvwxyz', 10)).toBe('abcdefghij');
     expect(limitTextAnswer('short', 10)).toBe('short');
+    // 中文句末标点（。！？；…）同样优先在句子边界截断
+    expect(limitTextAnswer('今天天气很好。我们一起去公园玩吧', 10)).toBe('今天天气很好。');
+    expect(limitTextAnswer('先别急！后面还有很多内容没写完', 8)).toBe('先别急！');
+    // 没有标点的中文按字数硬截断
+    expect(limitTextAnswer('今天天气很好我们一起去公园玩吧', 9)).toBe('今天天气很好我们一');
+    // 英文截断点落在单词中间时回退到最近的空白，不把单词拦腰截断
+    expect(limitTextAnswer('The quick brown fox jumps over the lazy dog', 17)).toBe('The quick brown');
+    // 非正上限返回空串
+    expect(limitTextAnswer('short', 0)).toBe('');
   });
 
   it('handles given prefixes and CJK hints', () => {

@@ -72,9 +72,17 @@ import {
   type SolveV3Result,
 } from '../solvers/orchestrator';
 import { PublishQuestionParser } from '../solvers/v3Parser';
-import { rememberPlatformLogin } from '../platforms/loginStore';
+import {
+  cyclePlatformAccount,
+  getActivePlatformAccount,
+  listPlatformLogins,
+  rememberPlatformLogin,
+  resolveDisplayLoginState,
+  switchPlatformAccount,
+} from '../platforms/loginStore';
 import type {
   PlatformAdapter,
+  PlatformLoginRecord,
   PlatformLoginState,
   PlatformPageKind,
 } from '../platforms/types';
@@ -121,6 +129,10 @@ export interface AppSnapshot {
   platformName?: string;
   platformPageKind?: PlatformPageKind;
   platformLogin?: PlatformLoginState;
+  /** 多平台：当前平台缓存的账号记录（非敏感元数据，按更新时间降序）。 */
+  platformAccounts?: PlatformLoginRecord[];
+  /** 多平台：当前活动账号 id。 */
+  activePlatformAccountId?: string;
   status: RunnerStatus;
   busy: boolean;
   operation: WorkbenchOperation;
@@ -1168,6 +1180,56 @@ export class AppRunner {
     return true;
   }
 
+  /** 当前平台登录态：实时探测 + 活动账号缓存合并后的展示态。 */
+  private _platformLoginSnapshot(): {
+    live: PlatformLoginState;
+    display: PlatformLoginState;
+    accounts: PlatformLoginRecord[];
+    activeAccountId: string;
+  } | null {
+    const platform = this._platform;
+    if (!platform) return null;
+    const live = platform.readLoginState(this._win, this._doc);
+    const accounts = listPlatformLogins(platform.id);
+    const active = getActivePlatformAccount(platform.id);
+    return {
+      live,
+      display: resolveDisplayLoginState(platform.id, live, active),
+      accounts,
+      activeAccountId: active?.accountId ?? '',
+    };
+  }
+
+  /**
+   * 切换当前平台的活动账号记录。
+   *
+   * 只切换本工具本地记录的「当前账号」（影响徽标/展示与后续记录归属），
+   * 不修改平台 cookie，也不会替用户完成平台登录。
+   * 不传 `accountId` 时按记录列表循环切到下一个账号。
+   */
+  switchPlatformAccount(accountId?: string): RunnerActionResult {
+    const platform = this._platform;
+    if (!platform) return { ok: false, error: '当前页面不是多平台适配页面' };
+    const accounts = listPlatformLogins(platform.id);
+    if (!accounts.length) return { ok: false, error: '暂无可切换的账号记录' };
+    const wanted = String(accountId ?? '').trim();
+    if (wanted) {
+      if (!switchPlatformAccount(platform.id, wanted)) {
+        return { ok: false, error: '目标账号记录不存在' };
+      }
+    } else {
+      const next = cyclePlatformAccount(platform.id, 1);
+      if (!next) return { ok: false, error: '只有一个账号记录，无需切换' };
+    }
+    const active = getActivePlatformAccount(platform.id);
+    const label = active?.accountLabel || platform.displayName;
+    this._logger.info(
+      `已切换${platform.displayName}活动账号：${label}（仅切换本地记录，平台登录态以浏览器当前会话为准）`,
+    );
+    this.notify();
+    return { ok: true };
+  }
+
   snapshot(): AppSnapshot {
     this.refreshPageKind();
     const state = this._foreignDirectory ? this._session.emptyDirectory() : this._session.state;
@@ -1176,6 +1238,7 @@ export class AppRunner {
     );
     const study = this._studySnapshotPlan(state.study);
     const studyRunning = Boolean(state.running && state.study);
+    const platformLogin = this._platformLoginSnapshot();
     return {
       version: this.version,
       study,
@@ -1190,12 +1253,14 @@ export class AppRunner {
               study.currentIndex < study.segments.length)),
       ),
       pageKind: this._pageKind,
-      ...(this._platform
+      ...(this._platform && platformLogin
         ? {
             platformId: this._platform.id,
             platformName: this._platform.displayName,
             platformPageKind: this._platform.pageKind(this._win, this._doc),
-            platformLogin: this._platform.readLoginState(this._win, this._doc),
+            platformLogin: platformLogin.display,
+            platformAccounts: platformLogin.accounts,
+            activePlatformAccountId: platformLogin.activeAccountId,
           }
         : {}),
       status: this._status,
@@ -3306,6 +3371,7 @@ export class AppRunner {
     options?: { forceAutoSubmit?: boolean },
   ): Promise<SolveTaskResult> {
     if (this._platform?.solveCurrentPage) {
+      const ai = this._aiClient;
       return this._platform.solveCurrentPage({
         doc: this._doc,
         win: this._win,
@@ -3313,6 +3379,7 @@ export class AppRunner {
         signal,
         logger: this._logger,
         config: this._config,
+        askAi: ai && ai.enabled ? (prompt: string) => ai.ask(prompt) : undefined,
       });
     }
     const forceAutoSubmit = options?.forceAutoSubmit === true;
