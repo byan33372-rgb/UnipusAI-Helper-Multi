@@ -13,7 +13,7 @@
 > 提交历史已重置为独立根提交；上游仅作来源与许可溯源，不向上游提交 PR。
 
 <p align="center">
-  <a href="https://github.com/byan33372-rgb/UnipusAI-Helper-Multi/releases"><img alt="Userscript" src="https://img.shields.io/badge/userscript-v1.0.0--rc.1-007AFF"></a>
+  <a href="https://github.com/byan33372-rgb/UnipusAI-Helper-Multi/releases"><img alt="Userscript" src="https://img.shields.io/badge/userscript-v1.0.0--rc.3-007AFF"></a>
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-AGPLv3-blue.svg"></a>
   <img alt="Release 下载量" src="https://img.shields.io/github/downloads/byan33372-rgb/UnipusAI-Helper-Multi/total?label=Release%20%E4%B8%8B%E8%BD%BD%E9%87%8F&color=brightgreen">
   <img alt="jsDelivr 加载量" src="https://img.shields.io/jsdelivr/gh/hy/byan33372-rgb/UnipusAI-Helper-Multi?label=jsDelivr%20%E5%8A%A0%E8%BD%BD%E9%87%8F&color=blue">
