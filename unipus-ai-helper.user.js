@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UnipusAI-Helper (U校园 AI 版全功能助手)
 // @namespace    https://github.com/byan33372-rgb/UnipusAI-Helper-Multi
-// @version      1.0.0-rc.1
+// @version      1.0.0-rc.2
 // @description  U 校园 AI 版自动化学习助手（多平台适配：U校园/雨课堂/知到）：支持双代播放器(course-v2/v3)、官方答案接口、OpenAI 兼容大模型、全题型自动作答、虚拟麦克风口语注入、学习时长模式与悬浮工作台。
 // @author       byan33372-rgb
 // @copyright    YSJohnson contributors (AGPL-3.0); independent build maintained by byan33372-rgb
@@ -1257,7 +1257,7 @@
     }
   }
   function sleep(ms, signal) {
-    const delay = Math.max(0, Number(ms) || 0);
+    const delay2 = Math.max(0, Number(ms) || 0);
     return new Promise((resolve, reject) => {
       if (signal?.aborted) {
         reject(abortReason(signal));
@@ -1276,7 +1276,7 @@
       timer = setTimeout(() => {
         cleanup();
         resolve();
-      }, delay);
+      }, delay2);
       signal?.addEventListener("abort", onAbort, { once: true });
     });
   }
@@ -1681,20 +1681,40 @@
     fireEvent(el, resolved, "blur");
     return el.value;
   }
+  var COUNTER_LIMIT_RE = /(\d+)\s*\/\s*(\d+)/;
+  function counterLimitOf(element) {
+    const match = COUNTER_LIMIT_RE.exec(element.getAttribute("data-count") ?? "");
+    const limit = Number(match?.[2] ?? 0);
+    return Number.isFinite(limit) && limit > 0 ? Math.trunc(limit) : 0;
+  }
   function textAnswerMaxLength(el) {
     if (!el) return 0;
+    const limits = [];
     const declared = Number(el.maxLength);
-    if (Number.isFinite(declared) && declared > 0) return declared;
+    if (Number.isFinite(declared) && declared > 0) limits.push(Math.trunc(declared));
+    const ownLimit = counterLimitOf(el);
+    if (ownLimit > 0) limits.push(ownLimit);
+    const collect = (root) => {
+      const counters = [];
+      if (root.hasAttribute("data-count")) counters.push(root);
+      counters.push(...root.querySelectorAll("[data-count]"));
+      if (!counters.length) return;
+      const holder = root.querySelectorAll("input, textarea");
+      const soleInput = holder.length === 1 && holder[0] === el;
+      for (const counter of counters) {
+        if (!counter.contains(el) && counter.parentElement !== el.parentElement && !soleInput) {
+          continue;
+        }
+        const limit = counterLimitOf(counter);
+        if (limit > 0) limits.push(limit);
+      }
+    };
     let node = el.parentElement;
     for (let depth = 0; node && depth < 3; depth += 1) {
-      for (const counter of node.querySelectorAll("[data-count]")) {
-        if (!counter.contains(el)) continue;
-        const match = /(\d+)\s*\/\s*(\d+)/.exec(counter.getAttribute("data-count") ?? "");
-        if (match) return Number(match[2]);
-      }
+      collect(node);
       node = node.parentElement;
     }
-    return 0;
+    return limits.length ? Math.min(...limits) : 0;
   }
   function fillTextInputVerified(el, value, win, retries = 3) {
     if (!el) return false;
@@ -1713,7 +1733,7 @@
     const to = opts.to ?? geometry(target);
     const steps = Math.max(1, Math.trunc(opts.steps ?? 8));
     const usePointer = opts.usePointer !== false;
-    const delay = Math.max(0, Math.trunc(opts.delayMs ?? 0));
+    const delay2 = Math.max(0, Math.trunc(opts.delayMs ?? 0));
     const doc = source.ownerDocument ?? resolved?.document ?? null;
     const send = (node, type, point) => {
       if (usePointer) dispatchMouse(node, resolved, `pointer${type}`, point);
@@ -1731,9 +1751,9 @@
         if (usePointer) dispatchMouse(doc, resolved, "pointermove", point);
         dispatchMouse(doc, resolved, "mousemove", point);
       }
-      if (delay > 0) {
+      if (delay2 > 0) {
         try {
-          await sleep(delay, opts.signal);
+          await sleep(delay2, opts.signal);
         } catch {
           return false;
         }
@@ -3644,16 +3664,33 @@ ${xrefOffset}
     text = text.replace(/^\d+\s*(?:\.(?!\d)|[、)\]])\s*/, "");
     return text.trim();
   }
+  var SENTENCE_END_RE = /[.!?。！？；;…]/;
   function limitTextAnswer(answer, maxChars) {
     const text = String(answer ?? "").replace(/\s+/g, " ").trim();
-    if (text.length <= maxChars) return text;
-    const clipped = text.slice(0, maxChars).replace(/\s+$/, "");
-    const sentenceEnd = Math.max(
-      clipped.lastIndexOf("."),
-      clipped.lastIndexOf("!"),
-      clipped.lastIndexOf("?")
-    );
-    if (sentenceEnd >= maxChars * 0.6) return clipped.slice(0, sentenceEnd + 1);
+    const limit = Math.trunc(Number(maxChars));
+    if (!Number.isFinite(limit) || limit <= 0) return "";
+    if (text.length <= limit) return text;
+    const clipped = text.slice(0, limit).replace(/\s+$/, "");
+    if (!clipped) return "";
+    let sentenceEnd = -1;
+    for (let index = clipped.length - 1; index >= 0; index -= 1) {
+      if (SENTENCE_END_RE.test(clipped[index])) {
+        sentenceEnd = index;
+        break;
+      }
+    }
+    if (sentenceEnd >= 0 && sentenceEnd + 1 >= limit * 0.5) {
+      return clipped.slice(0, sentenceEnd + 1).trimEnd();
+    }
+    const lastChar = clipped.charAt(clipped.length - 1);
+    const nextChar = text.charAt(clipped.length);
+    if (/[A-Za-z0-9]/.test(lastChar) && /[A-Za-z0-9]/.test(nextChar)) {
+      const space = clipped.lastIndexOf(" ");
+      if (space >= Math.floor(limit * 0.5)) {
+        const wordCut = clipped.slice(0, space).replace(/[\s,;:，；：、]+$/u, "");
+        if (wordCut) return wordCut;
+      }
+    }
     return clipped;
   }
   function stripGivenPrefix(hint, answer) {
@@ -5185,9 +5222,9 @@ ${question?.text ?? ""}`;
         }
       }
       if (attempt < attempts - 1) {
-        const delay = RETRY_DELAYS[Math.min(attempt, RETRY_DELAYS.length - 1)];
-        log(`    答案接口请求失败（${lastError}），${delay.toFixed(0)}s 后重试`);
-        await nap(delay);
+        const delay2 = RETRY_DELAYS[Math.min(attempt, RETRY_DELAYS.length - 1)];
+        log(`    答案接口请求失败（${lastError}），${delay2.toFixed(0)}s 后重试`);
+        await nap(delay2);
       }
     }
     return { ok: false, code: -1, message: `请求失败：${lastError}` };
@@ -7297,8 +7334,8 @@ ${text}
             this._log("   接口拒绝图片，改用纯文本重试");
           }
           if (attempt < retryCount - 1) {
-            const delay = 2 ** attempt + this._random();
-            await this._sleep(delay);
+            const delay2 = 2 ** attempt + this._random();
+            await this._sleep(delay2);
           }
           const message = error instanceof Error ? error.message : String(error);
           this._log(`AI调用失败: ${message.slice(0, 200)}`);
@@ -17774,13 +17811,15 @@ host:${host}
       if (!count) return false;
       const values = parseBankedAnswer(answer, count).map((value) => cleanText(value));
       if (values.length !== count || values.some((value) => !value)) return false;
-      const fields = (question.inputs ?? []).map(
+      const rawFields = (question.inputs ?? []).map(
         (item) => item && typeof item === "object" && item.nodeType === 1 ? nativeInput(item) : null
       );
-      if (fields.length !== count || fields.some((field) => !field)) return false;
+      if (rawFields.length !== count || rawFields.some((field) => !field)) return false;
+      const fields = rawFields;
       for (let index = 0; index < fields.length; index += 1) {
         if (signal?.aborted) return false;
-        if (!fillTextInputVerified(fields[index], values[index], this.win)) return false;
+        const value = this._fitTextLimit(fields[index], values[index]);
+        if (!fillTextInputVerified(fields[index], value, this.win)) return false;
       }
       return true;
     }
@@ -19117,7 +19156,8 @@ host:${host}
       let success = 0;
       for (let index = 0; index < inputs.length; index += 1) {
         if (signal?.aborted) return false;
-        if (fillTextInputVerified(inputs[index], values[index], this.win)) success += 1;
+        const value = this._fitTextLimit(inputs[index], values[index]);
+        if (fillTextInputVerified(inputs[index], value, this.win)) success += 1;
       }
       if (success !== inputs.length) {
         this.log(`  填空写入成功 ${success}/${inputs.length}，保留未完成`);
@@ -19889,12 +19929,17 @@ host:${host}
         }
       }
       if (values.length !== inputs.length || values.some((value) => !value.trim())) return false;
-      values = values.map((value, index) => this._fitTextLimit(inputs[index], value));
       return this._fillInputs(inputs, values, signal);
     }
-    /** 平台有字数上限时先截断，否则受控组件会截回原值、写入校验永远失败。 */
-    _fitTextLimit(input, value) {
-      const max = textAnswerMaxLength(input);
+    /**
+     * 平台有字数上限时先截断，否则受控组件会截回原值、写入校验永远失败。
+     *
+     * `fallbackLimit`：输入框没有任何声明上限时的兜底上限（My Voice 固定 500 字）；
+     * 一旦页面声明了 `maxlength` / `data-count`，取声明值与兜底值中更严格者。
+     */
+    _fitTextLimit(input, value, fallbackLimit = 0) {
+      const declared = textAnswerMaxLength(input);
+      const max = fallbackLimit > 0 ? declared > 0 ? Math.min(fallbackLimit, declared) : fallbackLimit : declared;
       if (!max || value.length <= max) return value;
       const fitted = limitTextAnswer(value, max);
       this.log(`  答案 ${value.length} 字超过平台上限 ${max}，已截断为 ${fitted.length} 字`);
@@ -19903,7 +19948,7 @@ host:${host}
     async _fillMyVoiceText(question, answer, signal) {
       const inputs = inputList(question, this.win);
       if (!inputs.length) return false;
-      const value = limitTextAnswer(cleanDirectTextAnswer(answer), 500);
+      const value = this._fitTextLimit(inputs[0], cleanDirectTextAnswer(answer), 500);
       if (!value.trim()) return false;
       if (!fillTextInputVerified(inputs[0], value, this.win)) return false;
       return this._waitMyVoiceUpload(question, value, signal);
@@ -24271,64 +24316,188 @@ ${q.text}`;
 
   // src/platforms/loginStore.ts
   var PLATFORM_LOGINS_KEY = "unipus.platform-logins.v1";
-  var PLATFORM_LOGIN_STORE_VERSION = 1;
+  var PLATFORM_LOGIN_STORE_VERSION = 2;
+  var MAX_PLATFORM_ACCOUNTS = 8;
   var PLATFORM_IDS = ["unipus", "yuketang", "zhidao"];
   var MAX_LABEL_LENGTH = 80;
+  var MAX_ACCOUNT_ID_LENGTH = 64;
+  var GENERIC_ACCOUNT_LABELS = /* @__PURE__ */ new Set(["", "已登录", "未登录", "未记录", "登录态未知"]);
+  var CREDENTIAL_LABEL_RE = /^(?:Bearer\s+)?(?:[A-Za-z0-9._~+/=-]{40,}|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/i;
   function emptyStore() {
-    return { version: PLATFORM_LOGIN_STORE_VERSION, platforms: {} };
+    return { version: PLATFORM_LOGIN_STORE_VERSION, platforms: {}, active: {} };
   }
   function isPlatformId(value) {
     return typeof value === "string" && PLATFORM_IDS.includes(value);
   }
   function normalizeLabel2(value) {
-    return String(value ?? "").replace(/\s+/g, " ").trim().slice(0, MAX_LABEL_LENGTH);
+    const text = String(value ?? "").replace(/\s+/g, " ").trim();
+    if (CREDENTIAL_LABEL_RE.test(text)) return "";
+    return text.slice(0, MAX_LABEL_LENGTH);
   }
-  function normalizeRecord(raw) {
+  function derivePlatformAccountId(platformId, accountLabel) {
+    const label = normalizeLabel2(accountLabel);
+    if (GENERIC_ACCOUNT_LABELS.has(label)) return `${platformId}-default`;
+    let hash = 2166136261;
+    const source = `${platformId}|${label}`;
+    for (let index = 0; index < source.length; index += 1) {
+      hash ^= source.charCodeAt(index);
+      hash = Math.imul(hash, 16777619);
+    }
+    return `${platformId}-${(hash >>> 0).toString(36)}`;
+  }
+  function normalizeAccountId(value, platformId, label) {
+    const raw = String(value ?? "").trim().replace(/[^A-Za-z0-9_-]/g, "").slice(0, MAX_ACCOUNT_ID_LENGTH);
+    return raw || derivePlatformAccountId(platformId, label);
+  }
+  function normalizeRecord(raw, platformIdHint) {
     if (!raw || typeof raw !== "object") return null;
     const record = raw;
-    if (!isPlatformId(record.platformId)) return null;
+    const platformId = isPlatformId(record.platformId) ? record.platformId : platformIdHint;
+    if (!platformId) return null;
+    const loggedIn = record.loggedIn === true;
+    const accountLabel = normalizeLabel2(record.accountLabel) || (loggedIn ? "已登录" : "未登录");
     const updatedAt = Number(record.updatedAt);
     return {
-      platformId: record.platformId,
-      loggedIn: record.loggedIn === true,
-      accountLabel: normalizeLabel2(record.accountLabel),
-      updatedAt: Number.isFinite(updatedAt) && updatedAt > 0 ? updatedAt : 0
+      platformId,
+      accountId: normalizeAccountId(record.accountId, platformId, accountLabel),
+      loggedIn,
+      accountLabel,
+      updatedAt: Number.isFinite(updatedAt) && updatedAt > 0 ? Math.trunc(updatedAt) : 0
     };
+  }
+  function cloneRecord(record) {
+    return { ...record };
   }
   function loadPlatformLogins() {
     const raw = gmGetValue(PLATFORM_LOGINS_KEY, null);
-    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return emptyStore();
+    const store = emptyStore();
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return store;
     const source = raw;
     const platformsRaw = source.platforms && typeof source.platforms === "object" && !Array.isArray(source.platforms) ? source.platforms : {};
-    const platforms = {};
+    const activeRaw = source.active && typeof source.active === "object" && !Array.isArray(source.active) ? source.active : {};
     for (const [id, value] of Object.entries(platformsRaw)) {
       if (!isPlatformId(id)) continue;
-      const record = normalizeRecord({ ...value, platformId: id });
-      if (record) platforms[id] = record;
+      const rawList = Array.isArray(value) ? value : value && typeof value === "object" ? [value] : [];
+      const byAccount = /* @__PURE__ */ new Map();
+      for (const item of rawList) {
+        const record = normalizeRecord(item, id);
+        if (!record) continue;
+        const previous = byAccount.get(record.accountId);
+        if (!previous || record.updatedAt >= previous.updatedAt) {
+          byAccount.set(record.accountId, record);
+        }
+      }
+      const list = [...byAccount.values()].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, MAX_PLATFORM_ACCOUNTS);
+      if (!list.length) continue;
+      store.platforms[id] = list;
+      const wanted = typeof activeRaw[id] === "string" ? String(activeRaw[id]) : "";
+      const active = list.find((record) => record.accountId === wanted) ?? list[0];
+      store.active[id] = active.accountId;
     }
-    return { version: PLATFORM_LOGIN_STORE_VERSION, platforms };
+    return store;
   }
   function writeStore(store) {
     gmSetValue(PLATFORM_LOGINS_KEY, store);
   }
-  function savePlatformLogin(record) {
-    const normalized = normalizeRecord(record);
+  function setActiveAccount(store, platformId, accountId) {
+    const list = store.platforms[platformId] ?? [];
+    if (!list.some((record) => record.accountId === accountId)) return false;
+    store.active[platformId] = accountId;
+    return true;
+  }
+  function savePlatformLogin(input) {
+    const normalized = normalizeRecord(input);
     if (!normalized) throw new Error("无效的平台登录态记录");
     const store = loadPlatformLogins();
-    const previous = store.platforms[normalized.platformId];
-    if (previous && previous.updatedAt > normalized.updatedAt) return previous;
-    store.platforms[normalized.platformId] = normalized;
+    const list = store.platforms[normalized.platformId] ? [...store.platforms[normalized.platformId]] : [];
+    const index = list.findIndex((record) => record.accountId === normalized.accountId);
+    if (index >= 0) {
+      if (list[index].updatedAt > normalized.updatedAt) {
+        return cloneRecord(list[index]);
+      }
+      list[index] = normalized;
+    } else {
+      list.push(normalized);
+    }
+    list.sort((a, b) => b.updatedAt - a.updatedAt);
+    const kept = list.slice(0, MAX_PLATFORM_ACCOUNTS);
+    store.platforms[normalized.platformId] = kept;
+    const currentActive = store.active[normalized.platformId] ?? "";
+    if (!currentActive || !kept.some((record) => record.accountId === currentActive)) {
+      store.active[normalized.platformId] = kept[0].accountId;
+    }
     store.version = PLATFORM_LOGIN_STORE_VERSION;
     writeStore(store);
-    return normalized;
+    return kept.find((record) => record.accountId === normalized.accountId) ?? normalized;
   }
   function rememberPlatformLogin(platformId, state, now = Date.now()) {
-    return savePlatformLogin({
+    const saved = savePlatformLogin({
       platformId,
       loggedIn: state.loggedIn,
       accountLabel: normalizeLabel2(state.accountLabel || (state.loggedIn ? "已登录" : "未登录")),
       updatedAt: Number.isFinite(state.updatedAt) && state.updatedAt > 0 ? state.updatedAt : now
     });
+    if (state.source === "live") {
+      const store = loadPlatformLogins();
+      const list = store.platforms[platformId] ?? [];
+      const newest = list[0];
+      const target = list.find((record) => record.accountId === saved.accountId);
+      if (target && newest && target.updatedAt >= newest.updatedAt) {
+        if (setActiveAccount(store, platformId, target.accountId)) writeStore(store);
+      }
+    }
+    return cloneRecord(saved);
+  }
+  function listPlatformLogins(platformId) {
+    return (loadPlatformLogins().platforms[platformId] ?? []).map(cloneRecord);
+  }
+  function getActivePlatformAccount(platformId) {
+    const store = loadPlatformLogins();
+    const activeId = store.active[platformId] ?? "";
+    const list = store.platforms[platformId] ?? [];
+    const hit = list.find((record) => record.accountId === activeId) ?? list[0] ?? null;
+    return hit ? cloneRecord(hit) : null;
+  }
+  function switchPlatformAccount(platformId, accountId) {
+    const store = loadPlatformLogins();
+    if (!setActiveAccount(store, platformId, String(accountId ?? "").trim())) return false;
+    store.version = PLATFORM_LOGIN_STORE_VERSION;
+    writeStore(store);
+    return true;
+  }
+  function cyclePlatformAccount(platformId, delta = 1) {
+    const store = loadPlatformLogins();
+    const list = store.platforms[platformId] ?? [];
+    if (list.length <= 1) return null;
+    const currentId = store.active[platformId] ?? list[0].accountId;
+    const currentIndex = Math.max(0, list.findIndex((record) => record.accountId === currentId));
+    const step = Math.trunc(delta) || 1;
+    const next = list[((currentIndex + step) % list.length + list.length) % list.length];
+    if (!next || next.accountId === currentId) return null;
+    store.active[platformId] = next.accountId;
+    store.version = PLATFORM_LOGIN_STORE_VERSION;
+    writeStore(store);
+    return cloneRecord(next);
+  }
+  function stateFromRecord(record, source) {
+    if (!record) {
+      return { loggedIn: false, accountLabel: "未记录", source: "none", updatedAt: 0 };
+    }
+    return {
+      loggedIn: record.loggedIn,
+      accountLabel: record.accountLabel || (record.loggedIn ? "已登录" : "未登录"),
+      source,
+      updatedAt: record.updatedAt
+    };
+  }
+  function resolveDisplayLoginState(platformId, live, active) {
+    if (!active) return live;
+    const liveLabel = normalizeLabel2(live.accountLabel) || (live.loggedIn ? "已登录" : "未登录");
+    const liveAccountId = derivePlatformAccountId(platformId, liveLabel);
+    if (active.accountId === liveAccountId) {
+      return { ...live, updatedAt: live.updatedAt || active.updatedAt };
+    }
+    return stateFromRecord(active, "cached");
   }
 
   // src/engine/sessionStore.ts
@@ -25271,7 +25440,7 @@ ${q.text}`;
   }
   function defaultVersion() {
     try {
-      return true ? "1.0.0-rc.1" : "1.0.0-rc.1";
+      return true ? "1.0.0-rc.2" : "1.0.0-rc.1";
     } catch {
       return "1.0.0-rc.1";
     }
@@ -25868,6 +26037,49 @@ ${q.text}`;
       this._logger.info("检测到登录态已就绪，已自动恢复工作台状态");
       return true;
     }
+    /** 当前平台登录态：实时探测 + 活动账号缓存合并后的展示态。 */
+    _platformLoginSnapshot() {
+      const platform = this._platform;
+      if (!platform) return null;
+      const live = platform.readLoginState(this._win, this._doc);
+      const accounts = listPlatformLogins(platform.id);
+      const active = getActivePlatformAccount(platform.id);
+      return {
+        live,
+        display: resolveDisplayLoginState(platform.id, live, active),
+        accounts,
+        activeAccountId: active?.accountId ?? ""
+      };
+    }
+    /**
+     * 切换当前平台的活动账号记录。
+     *
+     * 只切换本工具本地记录的「当前账号」（影响徽标/展示与后续记录归属），
+     * 不修改平台 cookie，也不会替用户完成平台登录。
+     * 不传 `accountId` 时按记录列表循环切到下一个账号。
+     */
+    switchPlatformAccount(accountId) {
+      const platform = this._platform;
+      if (!platform) return { ok: false, error: "当前页面不是多平台适配页面" };
+      const accounts = listPlatformLogins(platform.id);
+      if (!accounts.length) return { ok: false, error: "暂无可切换的账号记录" };
+      const wanted = String(accountId ?? "").trim();
+      if (wanted) {
+        if (!switchPlatformAccount(platform.id, wanted)) {
+          return { ok: false, error: "目标账号记录不存在" };
+        }
+      } else {
+        const next = cyclePlatformAccount(platform.id, 1);
+        if (!next) return { ok: false, error: "只有一个账号记录，无需切换" };
+      }
+      const active = getActivePlatformAccount(platform.id);
+      const label = active?.accountLabel || platform.displayName;
+      this._logger.info(
+        `已切换${platform.displayName}活动账号：${label}（仅切换本地记录，平台登录态以浏览器当前会话为准）`
+      );
+      this.notify();
+      return { ok: true };
+    }
     snapshot() {
       this.refreshPageKind();
       const state = this._foreignDirectory ? this._session.emptyDirectory() : this._session.state;
@@ -25876,6 +26088,7 @@ ${q.text}`;
       );
       const study = this._studySnapshotPlan(state.study);
       const studyRunning = Boolean(state.running && state.study);
+      const platformLogin = this._platformLoginSnapshot();
       return {
         version: this.version,
         study,
@@ -25885,11 +26098,13 @@ ${q.text}`;
           !studyRunning && study && (studyHasPendingSubmit(study) || study.elapsedMs > 0 && study.elapsedMs < study.totalMs && study.currentIndex < study.segments.length)
         ),
         pageKind: this._pageKind,
-        ...this._platform ? {
+        ...this._platform && platformLogin ? {
           platformId: this._platform.id,
           platformName: this._platform.displayName,
           platformPageKind: this._platform.pageKind(this._win, this._doc),
-          platformLogin: this._platform.readLoginState(this._win, this._doc)
+          platformLogin: platformLogin.display,
+          platformAccounts: platformLogin.accounts,
+          activePlatformAccountId: platformLogin.activeAccountId
         } : {},
         status: this._status,
         busy: this._operation !== null,
@@ -27693,13 +27908,15 @@ ${q.text}`;
     }
     async _solveCurrentPage(signal, options) {
       if (this._platform?.solveCurrentPage) {
+        const ai = this._aiClient;
         return this._platform.solveCurrentPage({
           doc: this._doc,
           win: this._win,
           task: this._activeTask(),
           signal,
           logger: this._logger,
-          config: this._config
+          config: this._config,
+          askAi: ai && ai.enabled ? (prompt) => ai.ask(prompt) : void 0
         });
       }
       const forceAutoSubmit = options?.forceAutoSubmit === true;
@@ -28744,6 +28961,14 @@ ${q.text}`;
       return "";
     }
   }
+  function routeOf(url) {
+    try {
+      const parsed = new URL(String(url ?? ""));
+      return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+    } catch {
+      return "";
+    }
+  }
 
   // src/platforms/unipus.ts
   function pageKindOf(kind) {
@@ -28804,8 +29029,30 @@ ${q.text}`;
 
   // src/platforms/login.ts
   var DEFAULT_LOGIN_PATH_RE = /\/(?:login|signin|sign-in|passport|sso|auth)(?:\/|$)/i;
-  var ACCOUNT_FIELDS = ["userName", "username", "nickname", "name", "realName", "account", "mobile"];
-  var TOKEN_LIKE_RE = /^[A-Za-z0-9_-]{40,}$/;
+  var ACCOUNT_FIELDS = ["userName", "username", "nickname", "name", "realName", "account", "mobile", "displayName"];
+  var CREDENTIAL_STORAGE_KEYS = /* @__PURE__ */ new Set([
+    "Authorization",
+    "authorization",
+    "token",
+    "access_token",
+    "accessToken",
+    "refresh_token",
+    "refreshToken",
+    "id_token"
+  ]);
+  var TOKEN_LIKE_RE = /^(?:Bearer\s+)?[A-Za-z0-9._~+/=-]{40,}$/i;
+  var JWT_LIKE_RE = /^eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
+  var GENERIC_ACCOUNT_TEXT_RE = /^(?:登录|注册|退出登录|退出|首页|设置|个人中心|我的|帮助|客服|下载|APP|返回|上一页|下一页|更多|全部课程|消息|通知)$/i;
+  function looksLikeCredential(value) {
+    const text = value.trim();
+    return !text || TOKEN_LIKE_RE.test(text) || JWT_LIKE_RE.test(text);
+  }
+  function usableAccountLabel(value) {
+    const text = String(value ?? "").replace(/\s+/g, " ").trim();
+    if (text.length < 1 || text.length > 40) return "";
+    if (looksLikeCredential(text) || GENERIC_ACCOUNT_TEXT_RE.test(text)) return "";
+    return text;
+  }
   function cookieNames(win) {
     try {
       return String(win?.document?.cookie ?? "").split(";").map((part) => part.split("=")[0]?.trim() ?? "").filter(Boolean);
@@ -28822,6 +29069,7 @@ ${q.text}`;
   }
   function readAccountFromStorage(win, keys) {
     for (const key of keys) {
+      if (CREDENTIAL_STORAGE_KEYS.has(key)) continue;
       const raw = storageValue(win, key);
       if (!raw || raw.length > 2e4) continue;
       try {
@@ -28831,9 +29079,8 @@ ${q.text}`;
           const nested = record.userInfo && typeof record.userInfo === "object" ? record.userInfo : record;
           for (const field of ACCOUNT_FIELDS) {
             const value = nested[field];
-            if (typeof value === "string" && value.trim() && !TOKEN_LIKE_RE.test(value.trim())) {
-              return value.trim().slice(0, 40);
-            }
+            const label = usableAccountLabel(typeof value === "string" ? value : "");
+            if (label) return label;
           }
         }
       } catch {
@@ -28852,8 +29099,8 @@ ${q.text}`;
       }
       for (const element of elements) {
         if (!isReallyVisible(element, win)) continue;
-        const text = String(element.innerText ?? element.textContent ?? "").replace(/\s+/g, " ").trim();
-        if (text.length >= 1 && text.length <= 40 && !TOKEN_LIKE_RE.test(text)) return text;
+        const label = usableAccountLabel(element.innerText ?? element.textContent ?? "");
+        if (label) return label;
       }
     }
     return "";
@@ -28881,8 +29128,10 @@ ${q.text}`;
     const cookieHit = (options.cookieNames ?? []).some((name) => presentCookies.has(name));
     const storageKeys = options.storageKeys ?? [];
     const storageHit = storageKeys.some((key) => storageValue(win, key).length > 0);
-    const accountLabel = readVisibleAccount(doc, options.userSelectors ?? [], win) || readAccountFromStorage(win, storageKeys) || (cookieHit || storageHit ? "已登录" : "未登录");
-    const loggedIn = cookieHit || storageHit || Boolean(readVisibleAccount(doc, options.userSelectors ?? [], win));
+    const visibleAccount = readVisibleAccount(doc, options.userSelectors ?? [], win);
+    const storedAccount = readAccountFromStorage(win, storageKeys);
+    const loggedIn = cookieHit || storageHit || Boolean(visibleAccount);
+    const accountLabel = visibleAccount || storedAccount || (loggedIn ? "已登录" : "未登录");
     return {
       loggedIn,
       accountLabel,
@@ -28893,14 +29142,26 @@ ${q.text}`;
 
   // src/platforms/dom.ts
   var STATUS_TEXT_PATTERNS = [
-    // 「未完成」包含「完成」，必须先于 done 判 todo
-    ["todo", /未完成|未开始|未学习|待学习|去学习|开始学习|未通过/],
+    // 「未完成」包含「完成」，必须先于 done 判 todo；「未读/未发言」同理
+    ["todo", /未完成|未开始|未学习|未读|未发言|待学习|去学习|开始学习|未通过/],
     ["doing", /进行中|学习中|继续学习|待继续|已开始/],
-    ["done", /已完成|已学完|已通过|已看完|已学习|完成/]
+    ["done", /已完成|已学完|已读|已发言|已回复|已通过|已看完|已学习|完成/]
   ];
-  var MEDIA_TEXT_RE = /视频|video|观看|播放|微课|录播/i;
-  var QUIZ_TEXT_RE = /测验|测试|作业|考试|quiz|exam|homework|习题|答题/i;
-  var DOC_TEXT_RE = /文档|课件|ppt|pdf|资料|阅读|图文/i;
+  var MEDIA_TEXT_RE = /视频|音频|video|audio|观看|播放|微课|录播|shipin/i;
+  var QUIZ_TEXT_RE = /测验|测试|作业|考试|quiz|exam|homework|习题|答题|练习|测评|zuoye|lianxi|ceping/i;
+  var DOC_TEXT_RE = /文档|课件|ppt|pdf|资料|阅读|图文|kejian/i;
+  var EXAM_TEXT_RE = /考试|exam|kaoshi/i;
+  var FINISH_ICON_SELECTORS = [
+    ".child-check",
+    ".time_icofinish",
+    ".icon-finish",
+    ".finished-icon",
+    ".finish-icon",
+    '[class*="yuanquangou"]',
+    'i[class*="finish"], i[class*="done"], i[class*="complete"]',
+    'span[class*="finish"], span[class*="done"], span[class*="complete"]'
+  ];
+  var LOCK_ICON_SELECTORS = [".el-icon-lock", ".lock-icon", ".icon-lock"];
   function compactText3(element) {
     if (!element) return "";
     const html = element;
@@ -28943,7 +29204,51 @@ ${q.text}`;
       const match = pattern.exec(source);
       if (match) return { status, statusText: match[0] };
     }
+    const fraction = /(\d+)\s*\/\s*(\d+)/.exec(source);
+    if (fraction) {
+      const current = Number(fraction[1]);
+      const total = Number(fraction[2]);
+      if (Number.isFinite(current) && Number.isFinite(total) && total > 0) {
+        if (current >= total) return { status: "done", statusText: fraction[0] };
+        if (current > 0) return { status: "doing", statusText: fraction[0] };
+        return { status: "todo", statusText: fraction[0] };
+      }
+    }
+    const percent = /(\d+(?:\.\d+)?)\s*%/.exec(source);
+    if (percent) {
+      const value = Number(percent[1]);
+      if (Number.isFinite(value)) {
+        if (value >= 100) return { status: "done", statusText: percent[0] };
+        if (value > 0) return { status: "doing", statusText: percent[0] };
+        return { status: "todo", statusText: percent[0] };
+      }
+    }
     return { status: "unknown", statusText: "" };
+  }
+  function statusFromCard(node, statusSource, win) {
+    const byText = statusFromText(statusSource);
+    if (byText.status !== "unknown") return byText;
+    for (const bar of safeQueryAll(node, '[role="progressbar"][aria-valuenow], [aria-valuenow]')) {
+      const raw = bar.getAttribute("aria-valuenow");
+      if (raw === null || raw.trim() === "") continue;
+      const value = Number(raw);
+      if (!Number.isFinite(value)) continue;
+      const rounded = `${Math.round(value)}%`;
+      if (value >= 100) return { status: "done", statusText: rounded };
+      if (value > 0) return { status: "doing", statusText: rounded };
+      return { status: "todo", statusText: rounded };
+    }
+    for (const selector of FINISH_ICON_SELECTORS) {
+      if (safeQueryAll(node, selector).some((el) => isReallyVisible(el, win))) {
+        return { status: "done", statusText: "已完成" };
+      }
+    }
+    for (const selector of LOCK_ICON_SELECTORS) {
+      if (safeQueryAll(node, selector).some((el) => isReallyVisible(el, win))) {
+        return { status: "todo", statusText: "未解锁" };
+      }
+    }
+    return byText;
   }
   function taskKindFromText(text, url = "") {
     const source = `${text} ${url}`;
@@ -28955,6 +29260,36 @@ ${q.text}`;
     if (DOC_TEXT_RE.test(source)) return "document";
     return "unknown";
   }
+  function typeTagOf(node) {
+    const parts = [];
+    for (const el of safeQueryAll(node, '.tag, [class*="tag"]')) {
+      const text = compactText3(el);
+      if (text && text.length <= 24 && !parts.includes(text)) parts.push(text);
+    }
+    for (const use of safeQueryAll(node, "use")) {
+      const href = String(use.getAttribute("xlink:href") || use.getAttribute("href") || "");
+      const token = href.replace(/^#/, "").replace(/^icon[-_]?/i, "").toLowerCase();
+      if (token && token.length <= 24 && !parts.includes(token)) parts.push(token);
+    }
+    return parts.join(" ");
+  }
+  function clickKeyOf(node, title) {
+    for (const attr5 of [
+      "data-course-id",
+      "data-item-id",
+      "data-leaf-id",
+      "data-syllabus-id",
+      "data-video-id",
+      "data-id",
+      "data-key"
+    ]) {
+      const value = String(node.getAttribute(attr5) ?? "").trim();
+      if (value) return `${attr5}:${value}`;
+    }
+    const id = String(node.id ?? "").trim();
+    if (id) return `id:${id}`;
+    return `title:${title}`;
+  }
   function hashTaskId(platform, key) {
     let hash = 2166136261;
     const source = `${platform}|${key}`;
@@ -28963,6 +29298,27 @@ ${q.text}`;
       hash = Math.imul(hash, 16777619);
     }
     return `${platform}-${(hash >>> 0).toString(36)}`;
+  }
+  function hostAllowed(href, base, allowedHosts) {
+    let host = "";
+    try {
+      host = new URL(href).hostname.toLowerCase();
+    } catch {
+      return false;
+    }
+    let hosts = allowedHosts ?? [];
+    if (!hosts.length) {
+      try {
+        hosts = [new URL(base).hostname.toLowerCase()];
+      } catch {
+        hosts = [];
+      }
+    }
+    if (!hosts.length) return true;
+    return hosts.some((allowed) => {
+      const suffix = String(allowed).toLowerCase();
+      return host === suffix || host.endsWith(`.${suffix}`);
+    });
   }
   var DEFAULT_TITLE_SELECTORS = [
     '[class*="title"]',
@@ -29023,40 +29379,69 @@ ${q.text}`;
     const statusSelectors = profile.statusSelectors ?? DEFAULT_STATUS_SELECTORS;
     const unitSelectors = profile.unitSelectors ?? DEFAULT_UNIT_SELECTORS;
     const maxTasks = Math.max(1, Math.min(1e3, Math.trunc(profile.maxTasks ?? 400)));
-    const byHref = /* @__PURE__ */ new Map();
+    const byKey = /* @__PURE__ */ new Map();
     const ordered = [];
-    for (const selector of profile.selectors) {
-      for (const node of safeQueryAll(doc, selector)) {
-        if (!isReallyVisible(node, win)) continue;
-        const fullText = compactText3(node);
-        if (!fullText || fullText.length > 500) continue;
-        const href = hrefOf(node, base);
-        if (!href) continue;
-        if (!/^https?:/i.test(href)) continue;
-        if (profile.urlAllow && !profile.urlAllow.test(href)) continue;
-        const title = titleOf(node, titleSelectors, win);
-        if (!title || NAV_TEXT_RE.test(title)) continue;
-        const existing = byHref.get(href);
-        const candidate = { node, href, title, textLength: fullText.length };
-        if (!existing) {
-          byHref.set(href, candidate);
-          ordered.push(candidate);
-        } else if (candidate.textLength < existing.textLength) {
-          const index = ordered.indexOf(existing);
-          if (index >= 0) ordered[index] = candidate;
-          byHref.set(href, candidate);
-        }
-        if (ordered.length >= maxTasks) break;
+    const accept = (candidate) => {
+      const existing = byKey.get(candidate.key);
+      if (!existing) {
+        byKey.set(candidate.key, candidate);
+        ordered.push(candidate);
+      } else if (candidate.textLength < existing.textLength) {
+        const index = ordered.indexOf(existing);
+        if (index >= 0) ordered[index] = candidate;
+        byKey.set(candidate.key, candidate);
       }
+    };
+    const addNode = (node, allowNoHref) => {
+      if (!isReallyVisible(node, win)) return;
+      const fullText = compactText3(node);
+      if (!fullText || fullText.length > 500) return;
+      const href = hrefOf(node, base);
+      if (href) {
+        if (!/^https?:/i.test(href)) return;
+        if (!hostAllowed(href, base, profile.allowedHosts)) return;
+        if (profile.urlAllow && !profile.urlAllow.test(href)) return;
+      } else if (!allowNoHref) {
+        return;
+      }
+      const title = titleOf(node, titleSelectors, win);
+      if (!title || NAV_TEXT_RE.test(title)) return;
+      const key = href ? `href:${href}` : `click:${clickKeyOf(node, title)}`;
+      accept({ node, href, key, title, textLength: fullText.length });
+    };
+    for (const selector of profile.selectors) {
+      for (const node of safeQueryAll(doc, selector)) addNode(node, false);
       if (ordered.length >= maxTasks) break;
     }
-    return ordered.slice(0, maxTasks).map(({ node, href, title }, index) => {
+    if (ordered.length < maxTasks && profile.clickOnlySelectors?.length) {
+      const clickNodes = [];
+      for (const selector of profile.clickOnlySelectors) {
+        for (const node of safeQueryAll(doc, selector)) {
+          if (isReallyVisible(node, win)) clickNodes.push(node);
+        }
+      }
+      const innermost = clickNodes.filter(
+        (node) => !clickNodes.some((other) => other !== node && node.contains(other))
+      );
+      for (const node of innermost) {
+        if (ordered.length >= maxTasks) break;
+        addNode(node, true);
+      }
+    }
+    return ordered.slice(0, maxTasks).map(({ node, href, key, title }, index) => {
       const statusSource = statusSelectors.map((selector) => compactText3(node.querySelector(selector))).filter(Boolean).join(" ");
-      const { status, statusText } = statusFromText(statusSource || compactText3(node));
+      const { status, statusText } = statusFromCard(
+        node,
+        statusSource || compactText3(node),
+        win
+      );
       const unit = unitOf(node, unitSelectors, win);
-      const kind = taskKindFromText(title, href);
+      const tagText = typeTagOf(node);
+      const typeText = tagText ? tagText : safeQueryAll(node, '[class*="type"], [class*="kind"]').map((el) => compactText3(el)).filter((text) => text && text.length <= 24).join(" ");
+      let kind = taskKindFromText(`${title} ${typeText}`, href);
+      if (kind === "quiz" && EXAM_TEXT_RE.test(`${title} ${typeText}`)) kind = "unknown";
       const task = {
-        id: hashTaskId(platform, href || `${unit}|${title}`),
+        id: hashTaskId(platform, key),
         l1_idx: index,
         l2_idx: 0,
         l1_title: title,
@@ -29073,6 +29458,7 @@ ${q.text}`;
         url: href,
         task_kind: kind,
         platform,
+        _element: node,
         _directory_url: base
       };
       return task;
@@ -29183,22 +29569,1033 @@ ${q.text}`;
     return waitForEnded(media, win, { ...options, maxWaitMs });
   }
 
-  // src/platforms/linkPlatform.ts
-  function pageKindFrom(config, win, doc) {
-    if (!doc && !win) return "other";
-    const path = pathOf(currentHref4(win));
-    if (config.loginPathRe.test(path) || hasVisiblePasswordForm(doc, win)) return "login";
-    const hasMedia = Boolean(
-      doc?.querySelector("video, audio")
+  // src/platforms/quizParser.ts
+  var OPTION_LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+  var UNSUPPORTED_TYPE_RE = /简答|问答|论述|名词解释|计算题|计算分析|翻译|写作|材料分析|编程|听力|口语|作文|综合题/;
+  function quizText(el) {
+    if (!el) return "";
+    return cleanText(elementText(el));
+  }
+  function isVisibleIn(el, win) {
+    return Boolean(el) && isReallyVisible(el, win);
+  }
+  function visibleList(selector, root, win) {
+    let list;
+    try {
+      list = [...root.querySelectorAll(selector)];
+    } catch {
+      return [];
+    }
+    return list.filter((el) => isVisibleIn(el, win));
+  }
+  function keepInnermost(elements) {
+    const unique = [...new Set(elements)];
+    return unique.filter((el) => !unique.some((other) => other !== el && el.contains(other)));
+  }
+  function resolveQuizDocument(doc, win) {
+    if (!doc) return null;
+    const localSelectors = '.subject_node, .q_main, #playTopic-dialog, [class*="topic-dialog"], .container-problem, .problem-box';
+    if (doc.querySelector(localSelectors)) return doc;
+    let frames = [];
+    try {
+      frames = [...doc.querySelectorAll("iframe")];
+    } catch {
+      frames = [];
+    }
+    for (const frame of frames) {
+      let frameDoc = null;
+      try {
+        frameDoc = frame.contentDocument ?? null;
+      } catch {
+        frameDoc = null;
+      }
+      if (!frameDoc?.body) continue;
+      if (frameDoc.querySelector(
+        ".container-problem, .problem-box, .subject-item, .item-body, .item-type"
+      )) {
+        return frameDoc;
+      }
+    }
+    return doc;
+  }
+  function stripOptionPrefix(text) {
+    return text.replace(/^\s*(?:[A-Za-z][.．、,:：)）]\s*|[（(][A-Za-z][)）]\s*)/, "").trim();
+  }
+  function clickTargetOf(el, root) {
+    if (el.matches("label, li, .el-radio, .el-checkbox, .option-item, .answer-item")) return el;
+    const closest = el.closest(
+      "label, li, .el-radio, .el-checkbox, .option-item, .answer-item, .nodeLab"
     );
-    const hasQuiz = Boolean(
-      doc?.querySelector(
-        '[class*="question"], [class*="quiz"], [class*="exam"], [class*="homework"], textarea'
+    if (closest && root.contains(closest)) return closest;
+    return el;
+  }
+  function buildOption(el, index, root) {
+    const raw = quizText(el);
+    const text = stripOptionPrefix(raw);
+    if (!text || text.length > 500) return null;
+    return {
+      index,
+      letter: OPTION_LETTERS[index] ?? String(index + 1),
+      text,
+      element: el,
+      clickTarget: clickTargetOf(el, root)
+    };
+  }
+  function collectOptions(root, selectors, win, limit) {
+    for (const selector of selectors) {
+      let raw = [];
+      try {
+        raw = [...root.querySelectorAll(selector)];
+      } catch {
+        continue;
+      }
+      let elements = keepInnermost(raw.filter((el) => isVisibleIn(el, win)));
+      if (limit && elements.length > limit) elements = elements.slice(0, limit);
+      if (!elements.length) continue;
+      const options = elements.map((el, index) => buildOption(el, index, root)).filter((item) => Boolean(item));
+      if (options.length >= 2) return options;
+    }
+    return [];
+  }
+  function collectInputs(root, win) {
+    const fields = [];
+    let elements = [];
+    try {
+      elements = [
+        ...root.querySelectorAll(
+          'input, textarea, [contenteditable="true"]'
+        )
+      ];
+    } catch {
+      elements = [];
+    }
+    for (const el of elements) {
+      if (!isVisibleIn(el, win)) continue;
+      if (el.matches('[contenteditable="true"]')) continue;
+      if (el instanceof HTMLInputElement || el.tagName.toLowerCase() === "input") {
+        const input = el;
+        const type = String(input.type || "text").toLowerCase();
+        if (["checkbox", "radio", "hidden", "button", "submit", "reset", "file", "image"].includes(type)) {
+          continue;
+        }
+        fields.push(input);
+      } else if (el.tagName.toLowerCase() === "textarea") {
+        fields.push(el);
+      }
+    }
+    return fields;
+  }
+  function looksTrueFalseOptions(options) {
+    if (options.length !== 2) return false;
+    const joined = options.map((option) => option.text.replace(/^[A-Za-z][.．、,:：)）\s]*/, "")).join("|");
+    const hasTrue = /(?:^|\|)(?:对|正确|是|√|true|t)(?:\||$)/i.test(joined) || /正确|对|是/.test(joined);
+    const hasFalse = /(?:^|\|)(?:错|错误|否|×|false|f)(?:\||$)/i.test(joined) || /错误|错|否/.test(joined);
+    const isPos = /^(?:对|正确|是|√|true|t)$/i;
+    const isNeg = /^(?:错|错误|不正确|不对|否|×|false|f)$/i;
+    const normalized = options.map(
+      (option) => option.text.replace(/^[A-Za-z][.．、,:：)）\s]*/, "").trim()
+    );
+    return isPos.test(normalized[0]) && isNeg.test(normalized[1]) || isNeg.test(normalized[0]) && isPos.test(normalized[1]) || hasTrue && hasFalse && normalized.every((text) => text.length <= 8);
+  }
+  function hasCheckboxChoice(root, win) {
+    try {
+      return [...root.querySelectorAll('.el-checkbox, input[type="checkbox"], [role="checkbox"]')].some(
+        (el) => isVisibleIn(el, win)
+      );
+    } catch {
+      return false;
+    }
+  }
+  function guessType(typeText, title, options, inputs, checkbox) {
+    const declared = typeText;
+    if (UNSUPPORTED_TYPE_RE.test(declared)) return "unsupported";
+    if (/多选/.test(declared)) return "multiple_choice";
+    if (/单选/.test(declared)) return "single_choice";
+    if (/判断/.test(declared)) return "true_false";
+    if (/填空/.test(declared)) return "fill_blank";
+    if (options.length >= 2) {
+      if (looksTrueFalseOptions(options)) return "true_false";
+      if (checkbox) return "multiple_choice";
+      return "single_choice";
+    }
+    if (inputs.length > 0) return "fill_blank";
+    if (UNSUPPORTED_TYPE_RE.test(title)) return "unsupported";
+    return "unsupported";
+  }
+  function parseQuestion(root, index, parts) {
+    let title = "";
+    for (const selector of parts.titleSelectors) {
+      try {
+        const el = root.querySelector(selector);
+        if (el) {
+          title = quizText(el);
+          if (title) break;
+        }
+      } catch {
+      }
+    }
+    if (!title && parts.fallbackTitle) title = parts.fallbackTitle();
+    title = title.replace(/\s+/g, " ").trim();
+    let typeText = "";
+    for (const selector of parts.typeSelectors) {
+      try {
+        const el = root.querySelector(selector);
+        if (el) {
+          typeText = quizText(el);
+          if (typeText) break;
+        }
+      } catch {
+      }
+    }
+    const options = collectOptions(root, parts.optionSelectors, parts.win);
+    const inputs = collectInputs(root, parts.win);
+    if (!title && !options.length && !inputs.length) return null;
+    const type = guessType(
+      typeText,
+      title,
+      options,
+      inputs,
+      hasCheckboxChoice(root, parts.win)
+    );
+    const id = `q${index + 1}`;
+    return {
+      id,
+      index,
+      type,
+      typeText,
+      title: title.slice(0, 2e3),
+      options,
+      inputs,
+      root
+    };
+  }
+  function parseZhidaoDialog(doc, win, index = 0) {
+    if (!doc) return null;
+    const selectors = [
+      "#playTopic-dialog",
+      '[class*="topic-dialog"]',
+      ".ai-test-question-wrapper",
+      ".ai-class-exercise-dialog .el-dialog"
+    ];
+    let root = null;
+    for (const selector of selectors) {
+      let candidates = [];
+      try {
+        candidates = [...doc.querySelectorAll(selector)];
+      } catch {
+        continue;
+      }
+      const visible2 = candidates.find((el) => isVisibleIn(el, win));
+      if (visible2) {
+        root = visible2;
+        break;
+      }
+    }
+    if (!root) return null;
+    const question = parseQuestion(root, index, {
+      titleSelectors: [
+        ".topic-title",
+        ".topic-content",
+        ".question-topic",
+        ".topic-question",
+        ".el-dialog__body .question-topic"
+      ],
+      typeSelectors: [".topic-type", ".subject_type", ".question-type"],
+      optionSelectors: [
+        ".topic .radio ul > li",
+        "ul .topic-item",
+        ".answerOption label",
+        ".topic .checkbox ul > li",
+        ".radio > label",
+        ".checkbox > label",
+        ".el-radio",
+        ".el-checkbox",
+        "ul li"
+      ],
+      win
+    });
+    if (!question) return null;
+    if (!question.typeText && question.type === "unsupported") {
+      const hasInputs = question.inputs.length > 0;
+      if (hasInputs) question.type = "fill_blank";
+    }
+    return question;
+  }
+  function parseZhidaoHomework(doc, win) {
+    const nodes = visibleList(".subject_node", doc, win);
+    if (nodes.length) {
+      return nodes.map(
+        (node, index) => parseQuestion(node, index, {
+          titleSelectors: [".question-topic", ".subject_title", ".topic-title", ".topic-content"],
+          typeSelectors: [".subject_type", ".question-type", ".subject-type"],
+          optionSelectors: [".nodeLab", ".label.clearfix", "label"],
+          win
+        })
+      ).filter((q) => Boolean(q));
+    }
+    const topics = visibleList(".question-topic", doc, win);
+    return topics.map((topic, index) => {
+      const container = topic.closest(".subject_node") ?? topic.parentElement ?? topic;
+      return parseQuestion(container, index, {
+        titleSelectors: [".question-topic", ".subject_title", ".topic-title"],
+        typeSelectors: [".subject_type", ".question-type"],
+        optionSelectors: [".nodeLab", ".label.clearfix", "label"],
+        win
+      });
+    }).filter((q) => Boolean(q));
+  }
+  function parseZhidaoHike(doc, win) {
+    const scope = visibleList(".q_main", doc, win)[0] ?? doc.body ?? doc.documentElement;
+    const containers = keepInnermost(
+      visibleList(".question-item, .q_item, .question", scope, win).filter(
+        (el) => Boolean(el.querySelector(".question-topic, .question-title, .topic-title, label, textarea, input"))
       )
     );
-    if (hasMedia || hasQuiz) return "task";
-    if (config.catalogPathRe.test(path)) return "catalog";
-    if (config.taskPathRe.test(path)) return "task";
+    const roots = containers.length ? containers : keepInnermost(visibleList(".question-topic", scope, win)).map(
+      (topic) => topic.closest(".question-item, .q_item, .question") ?? topic.parentElement ?? topic
+    );
+    return roots.map(
+      (root, index) => parseQuestion(root, index, {
+        titleSelectors: [".question-topic", ".question-title", ".topic-title"],
+        typeSelectors: [".question-type", ".subject_type", ".question_score"],
+        optionSelectors: ["label", ".nodeLab", ".option-item"],
+        win
+      })
+    ).filter((q) => Boolean(q));
+  }
+  function yuketangQuestionBody(root, win) {
+    const itemType = root.querySelector(".item-type");
+    if (itemType?.parentElement && isVisibleIn(itemType.parentElement, win)) {
+      return itemType.parentElement;
+    }
+    for (const selector of [
+      ".item-body",
+      ".problem-content",
+      ".question-content",
+      ".problem-main",
+      ".problem-body",
+      ".question-body"
+    ]) {
+      let match = null;
+      try {
+        match = [...root.querySelectorAll(selector)].find((el) => isVisibleIn(el, win)) ?? null;
+      } catch {
+        match = null;
+      }
+      if (match) return match;
+    }
+    return root;
+  }
+  function parseYuketangExercise(doc, win) {
+    let root = null;
+    for (const selector of [
+      ".container-problem",
+      ".problem-box",
+      ".subject-item .item-body",
+      ".item-body"
+    ]) {
+      let candidates = [];
+      try {
+        candidates = [...doc.querySelectorAll(selector)];
+      } catch {
+        continue;
+      }
+      const visible2 = candidates.find((el) => isVisibleIn(el, win));
+      if (visible2) {
+        root = visible2;
+        break;
+      }
+    }
+    if (!root) return [];
+    const body = yuketangQuestionBody(root, win);
+    const itemTypeEl = root.querySelector(".item-type");
+    const typeText = quizText(itemTypeEl);
+    const question = parseQuestion(body, 0, {
+      titleSelectors: [
+        ".problem-content",
+        ".question-content",
+        ".problem-main",
+        ".problem-body",
+        ".question-body",
+        ".item-body",
+        ".item-type + *"
+      ],
+      typeSelectors: [".item-type", ".question-type"],
+      optionSelectors: [
+        ":scope > .option-item",
+        ":scope > .answer-item",
+        ".el-radio.homeworkElRadio",
+        ".el-checkbox",
+        ".option-item",
+        ".answer-item",
+        "ul.list-unstyled-radio > li",
+        "ul.list-unstyled > li",
+        "ul > li"
+      ],
+      fallbackTitle: () => {
+        const full = quizText(body);
+        return typeText ? cleanText(full.replace(typeText, "")) : full;
+      },
+      win
+    });
+    if (!question) return [];
+    if (!question.typeText && typeText) {
+      question.typeText = typeText;
+      question.type = guessType(
+        typeText,
+        question.title,
+        question.options,
+        question.inputs,
+        hasCheckboxChoice(body, win)
+      );
+    }
+    return [question];
+  }
+  function parseQuizPage(doc, win) {
+    if (!doc) return { scene: "none", doc: null, questions: [] };
+    const dialog = parseZhidaoDialog(doc, win, 0);
+    if (dialog) {
+      return { scene: "zhidao_dialog", doc, questions: [dialog] };
+    }
+    const resolved = resolveQuizDocument(doc, win) ?? doc;
+    const hasHomework = Boolean(resolved.querySelector(".subject_node"));
+    if (hasHomework) {
+      return {
+        scene: "zhidao_homework",
+        doc: resolved,
+        questions: parseZhidaoHomework(resolved, win)
+      };
+    }
+    const hasHike = Boolean(resolved.querySelector(".q_main, .question-item"));
+    if (hasHike) {
+      const questions = parseZhidaoHike(resolved, win);
+      if (questions.length) {
+        return { scene: "zhidao_hike", doc: resolved, questions };
+      }
+    }
+    if (resolved.querySelector(
+      ".container-problem, .problem-box, .subject-item .item-body, .item-type"
+    )) {
+      return {
+        scene: "yuketang_exercise",
+        doc: resolved,
+        questions: parseYuketangExercise(resolved, win)
+      };
+    }
+    return { scene: "none", doc: resolved, questions: [] };
+  }
+
+  // src/platforms/quizSolver.ts
+  var SELECTED_CLASS_RE = /^(?:is-checked|checked|active|selected|choosed|chosen|picked|is-active|current)$/i;
+  var SUBMIT_TEXT_RE = /提交|确定|确认|回答|交卷|保存/;
+  var SUBMITTED_TEXT_RE = /已提交|已作答|已完成|回答正确|回答错误/;
+  var SUBMIT_EXCLUDE_RE = /取消|关闭|上一题|下一题|返回|退出|已提交|已作答|查看解析|保存草稿/;
+  var MAX_PROMPT_QUESTIONS = 60;
+  function delay(ms) {
+    return new Promise((resolve) => {
+      setTimeout(resolve, Math.max(0, ms));
+    });
+  }
+  function optionTextCore(text) {
+    return text.replace(/^\s*(?:[A-Za-z][.．、,:：)）]\s*|[（(][A-Za-z][)）]\s*)/, "").trim();
+  }
+  function isQuizOptionSelected(option) {
+    const roots = [option.element, option.clickTarget];
+    for (const root of roots) {
+      if (!root) continue;
+      if (root.getAttribute("aria-checked") === "true" || root.getAttribute("aria-selected") === "true" || root.getAttribute("aria-pressed") === "true") {
+        return true;
+      }
+      try {
+        for (const cls of root.classList) {
+          if (SELECTED_CLASS_RE.test(cls)) return true;
+        }
+        if (root.querySelector("input")?.checked) return true;
+        if (root.matches("input") && root.checked) return true;
+        const marked = root.querySelector(
+          '.is-checked, .checked, .picked, .selected, .choosed, .chosen, [aria-checked="true"]'
+        );
+        if (marked) return true;
+        const icons = root.querySelectorAll("use, [href], [xlink\\:href]");
+        for (const icon of icons) {
+          const href = String(
+            icon.getAttribute("href") || icon.getAttribute("xlink:href") || ""
+          );
+          if (href && /xuanzhong|zhongzhong|icon[_-]?(selected|checked|on)|radio[_-]?(on|checked|selected)/i.test(
+            href
+          )) {
+            return true;
+          }
+        }
+      } catch {
+      }
+    }
+    return false;
+  }
+  async function selectQuizOption(option, win, signal) {
+    if (signal?.aborted) return false;
+    if (isQuizOptionSelected(option)) return true;
+    const targets = [];
+    const add = (el) => {
+      if (el && !targets.includes(el)) targets.push(el);
+    };
+    add(option.clickTarget);
+    add(option.element);
+    try {
+      add(option.element.querySelector("input"));
+      add(option.element.querySelector("label"));
+    } catch {
+    }
+    for (const target of targets) {
+      safeClick(target, win);
+      await delay(15);
+      if (isQuizOptionSelected(option)) return true;
+    }
+    try {
+      const input = option.element.matches("input") ? option.element : option.element.querySelector("input");
+      if (input) {
+        input.checked = true;
+        const view = win ?? option.element.ownerDocument?.defaultView ?? null;
+        const Ctor = view?.Event ?? Event;
+        input.dispatchEvent(new Ctor("input", { bubbles: true }));
+        input.dispatchEvent(new Ctor("change", { bubbles: true }));
+        await delay(10);
+        if (input.checked || isQuizOptionSelected(option)) return true;
+      }
+    } catch {
+    }
+    return isQuizOptionSelected(option);
+  }
+  function buildQuizPrompt(questions) {
+    const payload = questions.map((question) => {
+      const item = {
+        id: question.id,
+        type: question.type,
+        question: question.title
+      };
+      if (question.options.length) {
+        item.options = question.options.map((option) => `${option.letter}. ${option.text}`);
+      }
+      if (question.type === "fill_blank") item.blanks = question.inputs.length;
+      return item;
+    });
+    return [
+      "你是严谨的答题助手，请作答以下题目。只输出一个 JSON 数组，不要输出 Markdown 代码块或任何解释。",
+      '每项格式：{"id":"q1","answer":...}；规则：',
+      '- single_choice：answer 为单个选项字母，如 "A"；',
+      '- multiple_choice：answer 为选项字母数组，如 ["A","C"]；',
+      '- true_false：answer 为 "对" 或 "错"；',
+      "- fill_blank：answer 为字符串数组，按空格顺序给出每个空的答案；",
+      "- 题干乱码或无法确定时 answer 为 null，不要猜测。",
+      "题目列表：",
+      JSON.stringify(payload)
+    ].join("\n");
+  }
+  function stripCodeFence(raw) {
+    return raw.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
+  }
+  function extractQuizJson(raw) {
+    const text = stripCodeFence(String(raw ?? ""));
+    if (!text) return void 0;
+    const attempts = [text];
+    const arrayStart = text.indexOf("[");
+    const arrayEnd = text.lastIndexOf("]");
+    if (arrayStart >= 0 && arrayEnd > arrayStart) attempts.push(text.slice(arrayStart, arrayEnd + 1));
+    const objStart = text.indexOf("{");
+    const objEnd = text.lastIndexOf("}");
+    if (objStart >= 0 && objEnd > objStart) attempts.push(text.slice(objStart, objEnd + 1));
+    for (const attempt of attempts) {
+      try {
+        return JSON.parse(attempt);
+      } catch {
+      }
+    }
+    return void 0;
+  }
+  function isPlainObject4(value) {
+    return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+  }
+  function answerFieldOf(item) {
+    if ("answer" in item) return item.answer;
+    if ("answers" in item) return item.answers;
+    if ("value" in item) return item.value;
+    return void 0;
+  }
+  function normalizeQuizAiPayload(payload, questions) {
+    const answers = /* @__PURE__ */ new Map();
+    if (isPlainObject4(payload)) {
+      if (payload.refuse === true || String(payload.type ?? "").toLowerCase() === "refuse") {
+        return { refused: true, answers };
+      }
+      if ("answers" in payload && (Array.isArray(payload.answers) || isPlainObject4(payload.answers))) {
+        return normalizeQuizAiPayload(payload.answers, questions);
+      }
+      if ("id" in payload && ("answer" in payload || "answers" in payload || "value" in payload)) {
+        answers.set(String(payload.id), answerFieldOf(payload));
+        return { refused: false, answers };
+      }
+      for (const [key, value] of Object.entries(payload)) {
+        answers.set(key, value);
+      }
+      return { refused: false, answers };
+    }
+    if (Array.isArray(payload)) {
+      const allObjects = payload.length > 0 && payload.every((item) => isPlainObject4(item));
+      if (allObjects) {
+        payload.forEach((item, index) => {
+          const record = item;
+          const id = typeof record.id === "string" || typeof record.id === "number" ? String(record.id) : questions[index]?.id ?? `q${index + 1}`;
+          const value = answerFieldOf(record);
+          if (value !== void 0) answers.set(id, value);
+        });
+        return { refused: false, answers };
+      }
+      if (payload.length === questions.length) {
+        payload.forEach((value, index) => {
+          const question = questions[index];
+          if (question) answers.set(question.id, value);
+        });
+      } else if (payload.length === 1 && questions.length === 1) {
+        answers.set(questions[0].id, payload[0]);
+      }
+      return { refused: false, answers };
+    }
+    return { refused: false, answers };
+  }
+  function textValueOf(value) {
+    if (typeof value === "string") return value.trim();
+    if (typeof value === "number") return String(value);
+    return "";
+  }
+  function resolveOptionIndex(value, question) {
+    const raw = Array.isArray(value) ? value[0] : value;
+    const text = textValueOf(raw);
+    if (!text) return null;
+    const options = question.options;
+    if (!options.length) return null;
+    const core = optionTextCore(text).toLowerCase();
+    if (core) {
+      const byText = options.findIndex(
+        (option) => option.text.toLowerCase() === core || optionTextCore(option.text).toLowerCase() === core
+      );
+      if (byText >= 0) return byText;
+    }
+    const letter = text.match(/^([A-Za-z])(?:[.．、,:：)）\s]|$)/)?.[1]?.toUpperCase() ?? "";
+    if (letter) {
+      const index = options.findIndex((option) => option.letter === letter);
+      if (index >= 0) return index;
+    }
+    const single = text.toUpperCase();
+    if (single.length === 1) {
+      const index = options.findIndex((option) => option.letter === single);
+      if (index >= 0) return index;
+    }
+    return null;
+  }
+  function resolveMultipleIndices(value, question) {
+    const parts = Array.isArray(value) ? value : [value];
+    const indices = /* @__PURE__ */ new Set();
+    for (const part of parts) {
+      if (Array.isArray(part)) {
+        const nested = resolveMultipleIndices(part, question);
+        if (!nested) continue;
+        for (const index2 of nested) indices.add(index2);
+        continue;
+      }
+      const text = textValueOf(part);
+      if (!text) continue;
+      if (/^[A-Za-z](?:[\s,，、;；|/]*[A-Za-z])*$/.test(text)) {
+        const letters = text.toUpperCase().replace(/[^A-Z]/g, "");
+        for (const letter of letters) {
+          const index2 = question.options.findIndex((option) => option.letter === letter);
+          if (index2 >= 0) indices.add(index2);
+        }
+        continue;
+      }
+      const tokens2 = text.split(/[\s,，、;；|/]+/).filter(Boolean);
+      if (tokens2.length > 1) {
+        for (const token of tokens2) {
+          const index2 = resolveOptionIndex(token, question);
+          if (index2 !== null) indices.add(index2);
+        }
+        continue;
+      }
+      const index = resolveOptionIndex(text, question);
+      if (index !== null) indices.add(index);
+    }
+    if (!indices.size) return null;
+    return [...indices].sort((a, b) => a - b);
+  }
+  function resolveTrueFalseIndex(value, question) {
+    const raw = Array.isArray(value) ? value[0] : value;
+    const text = typeof raw === "boolean" ? raw ? "对" : "错" : textValueOf(raw).trim();
+    if (!text) return null;
+    const options = question.options;
+    if (!options.length) return null;
+    const cores = options.map(
+      (option) => optionTextCore(option.text).replace(/[。.!！\s]/g, "").toLowerCase()
+    );
+    const positiveRe = /^(?:对|正确|是|true|t|yes|y|√|✓|a|1)$/i;
+    const negativeRe = /^(?:错|错误|不正确|不对|不是|否|false|f|no|n|×|✗|x|b|0)$/i;
+    const compact = text.replace(/[。.!！\s]/g, "").toLowerCase();
+    if (/^[AB]$/i.test(compact)) {
+      const index = compact.toUpperCase() === "A" ? 0 : 1;
+      return index < options.length ? index : null;
+    }
+    if (/^[01]$/.test(compact)) {
+      const index = compact === "1" ? 0 : 1;
+      return index < options.length ? index : null;
+    }
+    let positive = positiveRe.test(compact);
+    let negative = negativeRe.test(compact);
+    if (!positive && !negative) {
+      if (/不正确|不对|不是|错误|错|false|no/i.test(text)) negative = true;
+      else if (/正确|对|是|true|yes/i.test(text)) positive = true;
+    }
+    if (!positive && !negative) return null;
+    const wanted = positive ? ["对", "正确", "是", "true", "t", "√", "✓", "1"] : ["错", "错误", "否", "false", "f", "×", "0"];
+    const matched = cores.findIndex((core) => wanted.includes(core));
+    if (matched >= 0) return matched;
+    return positive ? 0 : Math.min(1, options.length - 1);
+  }
+  function resolveFillAnswers(value, count) {
+    if (count <= 0) return null;
+    let list;
+    if (Array.isArray(value)) {
+      list = value.map((item) => textValueOf(item));
+    } else {
+      const single = textValueOf(value);
+      if (!single) return null;
+      if (count === 1) list = [single];
+      else {
+        const parts = single.split(/\s*[;；|]\s*/).map((part) => part.trim());
+        if (parts.length !== count) return null;
+        list = parts;
+      }
+    }
+    if (count === 1) {
+      const only = (list[0] ?? "").trim();
+      return only ? [only] : null;
+    }
+    if (list.length < count) return null;
+    const picked = list.slice(0, count).map((item) => item.trim());
+    return picked.every(Boolean) ? picked : null;
+  }
+  async function applyQuizAnswer(question, value, win, signal) {
+    if (signal?.aborted) return false;
+    if (question.type === "fill_blank") {
+      const answers = resolveFillAnswers(value, question.inputs.length);
+      if (!answers) return false;
+      for (let index = 0; index < question.inputs.length; index += 1) {
+        if (signal?.aborted) return false;
+        const input = question.inputs[index];
+        const max = textAnswerMaxLength(input);
+        const text = max > 0 ? limitTextAnswer(answers[index], max) : answers[index];
+        if (!fillTextInputVerified(input, text, win)) return false;
+      }
+      return true;
+    }
+    if (question.type === "single_choice" || question.type === "true_false") {
+      const index = question.type === "true_false" ? resolveTrueFalseIndex(value, question) : resolveOptionIndex(value, question);
+      if (index === null) return false;
+      const option = question.options[index];
+      if (!option) return false;
+      return selectQuizOption(option, win, signal);
+    }
+    if (question.type === "multiple_choice") {
+      const indices = resolveMultipleIndices(value, question);
+      if (!indices || !indices.length) return false;
+      for (const index of indices) {
+        const option = question.options[index];
+        if (!option) return false;
+        const ok = await selectQuizOption(option, win, signal);
+        if (!ok) return false;
+      }
+      return true;
+    }
+    return false;
+  }
+  function isDisabledControl(el) {
+    return el.disabled === true || el.hasAttribute("disabled") || el.getAttribute("aria-disabled") === "true" || /(?:^|\s)(?:is-disabled|disabled)(?:\s|$)/.test(String(el.className ?? ""));
+  }
+  function findVisibleButtons(root, win) {
+    let buttons = [];
+    try {
+      buttons = [
+        ...root.querySelectorAll(
+          'button, .el-button, .btn, [role="button"], input[type="submit"], input[type="button"]'
+        )
+      ];
+    } catch {
+      buttons = [];
+    }
+    return buttons.filter((el) => isVisibleIn(el, win));
+  }
+  function buttonTextOf(el) {
+    if (el.tagName.toLowerCase() === "input") {
+      return String(el.value ?? "").trim();
+    }
+    return quizText(el);
+  }
+  function findSubmitButton(root, win, excludePattern) {
+    const buttons = findVisibleButtons(root, win);
+    const matches = buttons.filter((el) => {
+      const text = buttonTextOf(el);
+      if (!text || !SUBMIT_TEXT_RE.test(text)) return false;
+      if (excludePattern.test(text)) return false;
+      if (isDisabledControl(el)) return false;
+      return true;
+    });
+    matches.sort((a, b) => {
+      const ta = buttonTextOf(a);
+      const tb = buttonTextOf(b);
+      const score = (text) => {
+        if (/提交答案|交卷/.test(text)) return 3;
+        if (/提交/.test(text)) return 2;
+        return 1;
+      };
+      return score(tb) - score(ta);
+    });
+    return matches[0] ?? null;
+  }
+  function hasSubmittedIndicator(root, win) {
+    for (const el of findVisibleButtons(root, win)) {
+      if (SUBMITTED_TEXT_RE.test(buttonTextOf(el))) return true;
+    }
+    return false;
+  }
+  function questionTypesOf(questions) {
+    return [...new Set(questions.map((question) => question.type))];
+  }
+  function unsupportedSummary(questions) {
+    const unsupported = questions.filter((question) => question.type === "unsupported");
+    return `${unsupported.length} 道未适配题型（仅支持选择/判断/填空，未作答、未提交）`;
+  }
+  async function askAiForQuestions(questions, options) {
+    if (!options.askAi) return { error: "未配置 AI，无法自动作答" };
+    let raw;
+    try {
+      raw = await options.askAi(buildQuizPrompt(questions));
+    } catch (error) {
+      return { error: `AI 调用失败：${error instanceof Error ? error.message : String(error)}` };
+    }
+    if (options.signal?.aborted) return { error: "已停止" };
+    if (!raw || !String(raw).trim()) return { error: "AI 未返回内容" };
+    const payload = extractQuizJson(String(raw));
+    if (payload === void 0) return { error: "AI 返回内容无法解析为 JSON" };
+    const normalized = normalizeQuizAiPayload(payload, questions);
+    if (normalized.refused) return { refused: true, error: "AI 拒答（题目可能乱码或超出能力范围）" };
+    const missing = questions.filter((question) => !normalized.answers.has(question.id));
+    if (missing.length === questions.length) return { error: "AI 返回中没有可用的题目答案" };
+    return { map: normalized.answers };
+  }
+  async function solveZhidaoDialog(doc, initial, options) {
+    const win = options.win ?? doc.defaultView ?? null;
+    const dialogRoot = initial.questions[0]?.root ?? doc.querySelector("#playTopic-dialog");
+    const pagerNumbers = dialogRoot ? [...dialogRoot.querySelectorAll(".el-pager .number")].filter((el) => isVisibleIn(el, win)) : [];
+    const pageCount = Math.max(1, pagerNumbers.length);
+    const answeredQuestions = [];
+    let answered = 0;
+    for (let page = 0; page < pageCount; page += 1) {
+      if (options.signal?.aborted) return { outcome: "error", reason: "已停止" };
+      if (page > 0) {
+        const number = pagerNumbers[page];
+        if (!number) break;
+        safeClick(number, win);
+        await delay(40);
+      }
+      const question = parseZhidaoDialog(doc, win, page);
+      if (!question) continue;
+      if (question.type === "single_choice" && question.typeText === "") {
+        const hasCheckbox = Boolean(
+          question.root.querySelector('.el-checkbox, input[type="checkbox"], [role="checkbox"]')
+        );
+        if (hasCheckbox) question.type = "multiple_choice";
+      }
+      if (question.type === "unsupported") {
+        return {
+          outcome: "skipped_unsupported",
+          reason: `${options.platformName ?? "平台"}课中弹题包含未适配题型（仅支持选择/判断/填空，未提交）`,
+          question_types: ["unsupported"]
+        };
+      }
+      if (!options.askAi) {
+        return {
+          outcome: "skipped_no_ai",
+          reason: "未配置 AI，无法自动作答（请先在设置中配置大模型）",
+          question_types: questionTypesOf([question])
+        };
+      }
+      const ai = await askAiForQuestions([question], options);
+      if (!ai.map || ai.error) {
+        return {
+          outcome: "error",
+          reason: `第 ${page + 1} 题：${ai.error ?? "AI 未返回有效答案"}`,
+          question_types: questionTypesOf([question])
+        };
+      }
+      const value = ai.map.get(question.id);
+      const ok = await applyQuizAnswer(question, value, win, options.signal);
+      if (!ok) {
+        return {
+          outcome: "error",
+          reason: `第 ${page + 1} 题答案未能填入页面（AI 返回不符合题型或选项未选中）`,
+          question_types: questionTypesOf([question])
+        };
+      }
+      answered += 1;
+      answeredQuestions.push(question);
+    }
+    if (!answered) {
+      return { outcome: "skipped_unsupported", reason: options.quizReason };
+    }
+    const submitRoot = dialogRoot ?? doc;
+    const submit = findSubmitButton(submitRoot, win, /关闭|取消/);
+    if (!submit) {
+      return {
+        outcome: "error",
+        reason: `已填 ${answered} 题，但未找到弹题提交按钮，未提交`,
+        answered,
+        question_types: questionTypesOf(answeredQuestions)
+      };
+    }
+    safeClick(submit, win);
+    await delay(30);
+    options.logger?.info?.(`${options.platformName ?? "平台"}：已作答并提交 ${answered} 题`);
+    return {
+      outcome: "done",
+      reason: `已作答并提交 ${answered} 题`,
+      answered,
+      question_types: questionTypesOf(answeredQuestions)
+    };
+  }
+  async function solveQuizPage(options) {
+    const doc = options.doc ?? null;
+    const win = options.win ?? doc?.defaultView ?? null;
+    if (options.signal?.aborted) return { outcome: "error", reason: "已停止" };
+    if (!doc) return { outcome: "skipped_unsupported", reason: options.quizReason };
+    const parsed = parseQuizPage(doc, win);
+    if (parsed.scene === "none" || !parsed.questions.length) {
+      return { outcome: "skipped_unsupported", reason: options.quizReason };
+    }
+    if (parsed.scene === "zhidao_dialog") {
+      return solveZhidaoDialog(parsed.doc ?? doc, parsed, options);
+    }
+    const targetDoc = parsed.doc ?? doc;
+    const questions = parsed.questions;
+    const allTypes = questionTypesOf(questions);
+    if (questions.some((question) => question.type === "unsupported")) {
+      return {
+        outcome: "skipped_unsupported",
+        reason: `${options.platformName ?? "平台"}当前页面包含 ${unsupportedSummary(questions)}`,
+        question_types: allTypes
+      };
+    }
+    const submittedScopes = [
+      targetDoc,
+      ...parsed.scene === "yuketang_exercise" ? [...targetDoc.querySelectorAll(".container-problem, .problem-box, .problem-fixedbar")] : []
+    ];
+    if (submittedScopes.some((scope) => hasSubmittedIndicator(scope, win))) {
+      return {
+        outcome: "already_done",
+        reason: "页面已提交，无需重复作答",
+        question_types: allTypes
+      };
+    }
+    if (!options.askAi) {
+      return {
+        outcome: "skipped_no_ai",
+        reason: "未配置 AI，无法自动作答（请先在设置中配置大模型）",
+        question_types: allTypes
+      };
+    }
+    let answered = 0;
+    const failed = [];
+    for (let start = 0; start < questions.length; start += MAX_PROMPT_QUESTIONS) {
+      const batch = questions.slice(start, start + MAX_PROMPT_QUESTIONS);
+      if (options.signal?.aborted) return { outcome: "error", reason: "已停止" };
+      const ai = await askAiForQuestions(batch, options);
+      if (!ai.map || ai.error) {
+        return {
+          outcome: "error",
+          reason: `${ai.error ?? "AI 未返回有效答案"}${answered ? `（已填 ${answered} 题，未提交）` : ""}`,
+          answered,
+          question_types: allTypes
+        };
+      }
+      for (const question of batch) {
+        if (options.signal?.aborted) return { outcome: "error", reason: "已停止", answered };
+        const value = ai.map.get(question.id);
+        const ok = await applyQuizAnswer(question, value, win, options.signal);
+        if (ok) answered += 1;
+        else failed.push(question.id);
+      }
+      if (failed.length) break;
+    }
+    if (failed.length) {
+      return {
+        outcome: "error",
+        reason: `有 ${failed.length} 题答案未能填入页面（${failed.join(", ")}），未提交`,
+        answered,
+        question_types: allTypes
+      };
+    }
+    const rawScopes = parsed.scene === "yuketang_exercise" ? [
+      targetDoc.querySelector(".problem-fixedbar"),
+      targetDoc.querySelector(".container-problem"),
+      targetDoc
+    ] : [targetDoc];
+    const submitScopes = rawScopes.filter(
+      (scope) => Boolean(scope)
+    );
+    const submitExclude = parsed.scene === "yuketang_exercise" ? new RegExp(`${SUBMIT_EXCLUDE_RE.source}|作业|交卷`) : SUBMIT_EXCLUDE_RE;
+    let submit = null;
+    for (const scope of submitScopes) {
+      submit = findSubmitButton(scope, win, submitExclude);
+      if (submit) break;
+    }
+    if (!submit) {
+      return {
+        outcome: "error",
+        reason: `已填 ${answered} 题，但未找到提交按钮，请手动提交`,
+        answered,
+        question_types: allTypes
+      };
+    }
+    if (options.signal?.aborted) return { outcome: "error", reason: "已停止", answered };
+    safeClick(submit, win);
+    await delay(40);
+    options.logger?.info?.(`${options.platformName ?? "平台"}：已作答并提交 ${answered} 题`);
+    return {
+      outcome: "done",
+      reason: `已作答并提交 ${answered} 题`,
+      answered,
+      question_types: allTypes
+    };
+  }
+
+  // src/platforms/linkPlatform.ts
+  function hasVisibleMatch(doc, win, selector) {
+    if (!doc) return false;
+    try {
+      return [...doc.querySelectorAll(selector)].some((element) => isReallyVisible(element, win));
+    } catch {
+      return false;
+    }
+  }
+  var STRONG_QUIZ_SELECTOR = '.subject_node, .q_main, #playTopic-dialog, [class*="topic-dialog"], .container-problem, .problem-box, [class*="quiz"], [class*="exam"], [class*="homework"]';
+  var WEAK_QUIZ_SELECTOR = '[class*="question"], textarea';
+  var CATALOG_LINK_SELECTOR = "a[href], [data-url], [data-href], [data-link]";
+  function pageKindFrom(config, win, doc) {
+    if (!doc && !win) return "other";
+    const href = currentHref4(win);
+    const path = pathOf(href);
+    const route = routeOf(href) || path;
+    if (config.loginPathRe.test(path) || hasVisiblePasswordForm(doc, win)) return "login";
+    if (hasVisibleMatch(doc, win, "video, audio")) return "task";
+    if (hasVisibleMatch(doc, win, STRONG_QUIZ_SELECTOR)) return "task";
+    if (config.catalogPathRe.test(route)) return "catalog";
+    if (config.taskPathRe.test(route)) return "task";
     for (const selector of config.catalogSelectors) {
       let elements;
       try {
@@ -29206,8 +30603,16 @@ ${q.text}`;
       } catch {
         continue;
       }
-      if (elements.some((element) => isReallyVisible(element, win))) return "catalog";
+      if (elements.some(
+        (element) => isReallyVisible(element, win) && (element.matches(CATALOG_LINK_SELECTOR) || Boolean(element.querySelector(CATALOG_LINK_SELECTOR)))
+      )) {
+        return "catalog";
+      }
     }
+    for (const selector of config.clickOnlySelectors ?? []) {
+      if (hasVisibleMatch(doc, win, selector)) return "catalog";
+    }
+    if (hasVisibleMatch(doc, win, WEAK_QUIZ_SELECTOR)) return "task";
     return "other";
   }
   function classify(kind) {
@@ -29216,13 +30621,17 @@ ${q.text}`;
     if (kind === "task") return "player_v2";
     return "other";
   }
-  function inferTaskKind(doc) {
+  function inferTaskKind(doc, win) {
     if (!doc) return "unknown";
-    if (doc.querySelector("video, audio")) return "video";
-    if (doc.querySelector('[class*="question"], [class*="quiz"], [class*="exam"], textarea')) {
+    if (hasVisibleMatch(doc, win, "video, audio")) return "video";
+    if (hasVisibleMatch(doc, win, STRONG_QUIZ_SELECTOR) || hasVisibleMatch(doc, win, WEAK_QUIZ_SELECTOR)) {
       return "quiz";
     }
-    if (doc.querySelector('[class*="ppt"], [class*="pdf"], [class*="document"], [class*="courseware"]')) {
+    if (hasVisibleMatch(
+      doc,
+      win,
+      '[class*="ppt"], [class*="pdf"], [class*="document"], [class*="courseware"], [class*="kejian"]'
+    )) {
       return "document";
     }
     return "unknown";
@@ -29235,10 +30644,12 @@ ${q.text}`;
   function createLinkPlatform(config) {
     const profile = {
       selectors: config.catalogSelectors,
+      clickOnlySelectors: config.clickOnlySelectors,
       titleSelectors: config.titleSelectors,
       statusSelectors: config.statusSelectors,
       unitSelectors: config.unitSelectors,
       urlAllow: config.urlAllow,
+      allowedHosts: config.hosts,
       maxTasks: config.maxTasks
     };
     const capabilities = {
@@ -29292,7 +30703,7 @@ ${q.text}`;
       },
       async solveCurrentPage(context) {
         if (context.signal?.aborted) return { outcome: "error", reason: "已停止" };
-        const kind = context.task?.task_kind ?? inferTaskKind(context.doc ?? null);
+        const kind = context.task?.task_kind ?? inferTaskKind(context.doc ?? null, context.win ?? null);
         if (kind === "video") {
           const result = await playMediaToEnd(context.doc ?? null, {
             win: context.win,
@@ -29301,6 +30712,26 @@ ${q.text}`;
             playbackRate: context.config?.video_playback_rate ?? 1
           });
           return result.ok ? { outcome: "done", reason: result.reason } : { outcome: "error", reason: result.reason || "视频未能播放完成" };
+        }
+        if (kind === "quiz" || kind === "homework") {
+          const quiz = await solveQuizPage({
+            doc: context.doc,
+            win: context.win,
+            platformId: config.id,
+            platformName: config.displayName,
+            quizReason: config.quizReason,
+            signal: context.signal,
+            logger: context.logger,
+            askAi: context.askAi
+          });
+          if (quiz.outcome === "skipped_unsupported") {
+            return {
+              outcome: "skipped_unsupported",
+              reason: quiz.reason || config.quizReason,
+              question_types: quiz.question_types
+            };
+          }
+          return quiz;
         }
         return { outcome: "skipped_unsupported", reason: unsupportedReason(config, kind) };
       }
@@ -29312,21 +30743,39 @@ ${q.text}`;
     id: "yuketang",
     displayName: "雨课堂",
     hosts: ["yuketang.cn", "yuketang.com"],
-    // 只检查存在性，不读取值。雨课堂登录后通常至少带 sessionid/university_id。
-    cookieNames: ["sessionid", "university_id", "user_id", "csrftoken"],
-    storageKeys: ["YX_USER_INFO", "yx_user_info", "userInfo", "user_info", "yx-login-info"],
+    // 只检查存在性，不读取值；cookie 只认 sessionid，避免匿名 cookie 误判。
+    cookieNames: ["sessionid"],
+    storageKeys: [
+      "Authorization",
+      "YX_USER_INFO",
+      "yx_user_info",
+      "userInfo",
+      "user_info",
+      "yx-login-info"
+    ],
     userSelectors: [
       '[class*="userName"]',
       '[class*="user-name"]',
       '[class*="nickname"]',
       '[class*="avatar"]',
       '[class*="userInfo"]',
-      ".user-info"
+      ".user-info",
+      ".user-name",
+      ".nickname"
     ],
-    loginPathRe: /\/(?:login|signin|sign-in|passport|sso|auth)(?:\/|$)/i,
-    catalogPathRe: /(?:course-list|courselist|mycourse|course-detail|\/course\/|\/learn\/)/i,
-    taskPathRe: /(?:video|lesson|chapter|task|homework|quiz|exam|study|activity)/i,
+    loginPathRe: /\/(?:login|signin|sign-in|passport|sso|auth|pc\/login)(?:\/|$)/i,
+    // 「studycontent / studentLog / ai-workspace」是目录/学习页；任务页（xcloud、exercise 等）不在其中
+    catalogPathRe: /(?:course-list|courselist|mycourse|course-detail|\/course\/|\/learn\/|\/studentLog(?:\/|$)|\/studycontent(?:\/|$)|\/pro\/lms\/(?!.*studycontent)|\/ai-workspace\/lms-graph|\/v2\/web\/index(?:\/|$))/i,
+    taskPathRe: /(?:xcloud|video-student|ai-workspace|lms-graph|iframe-exercise|studentCards|student-lesson-report|fullscreen|video|lesson|chapter|task|homework|quiz|exam|activity|study)/i,
     catalogSelectors: [
+      // 雨课堂 v2 目录（studentLog）：每个条目里的 section 卡片 / 批量展开后的叶子节点
+      ".logs-list .content-box section",
+      ".activity__wrap",
+      // 雨课堂 pro lms / ai-workspace / 直播页叶子节点
+      ".leaf-detail",
+      ".leaf-item",
+      ".nav-item-leaf-box",
+      // 通用结构（保留启发式兜底）
       '[class*="lesson-item"]',
       '[class*="lessonItem"]',
       '[class*="chapter-item"]',
@@ -29347,13 +30796,45 @@ ${q.text}`;
       '[class*="courseItem"]',
       "li[class]"
     ],
-    titleSelectors: ['[class*="title"]', '[class*="name"]', '[class*="text"]', ".title", ".name", "span", "a"],
-    urlAllow: /(?:course|lesson|chapter|task|video|study|homework|quiz|exam|learn|content)/i,
+    // 雨课堂 v2 目录 / 批量区子项 / 新版学习空间目录项：DOM 中常没有 <a href>，靠点击打开
+    clickOnlySelectors: [
+      ".logs-list .content-box section",
+      ".leaf_list__wrap .activity__wrap",
+      ".activity__wrap",
+      ".leaf-detail",
+      ".leaf-item",
+      ".nav-item-leaf-box"
+    ],
+    titleSelectors: [
+      "h2",
+      ".leaf-title",
+      ".leaf-item-title",
+      ".title",
+      ".name",
+      '[class*="title"]',
+      '[class*="name"]',
+      '[class*="text"]',
+      "span",
+      "a"
+    ],
+    statusSelectors: [
+      ".statistics-box .aside",
+      ".progress-wrap .text",
+      ".progress",
+      ".status",
+      ".state",
+      '[class*="status"]',
+      '[class*="state"]',
+      '[class*="progress"]',
+      '[class*="finish"]',
+      '[class*="complete"]'
+    ],
+    urlAllow: /(?:course|lesson|chapter|task|video|study|homework|quiz|exam|learn|content|studentLog|studentCards|xcloud|iframe-exercise|ai-workspace|lms-graph|activity|fullscreen)/i,
     maxTasks: 400,
-    quizReason: "雨课堂自动答题暂未适配；当前适配层只自动完成标准 HTML5 视频任务",
-    documentReason: "雨课堂文档/课件任务暂未自动完成，请手动阅读",
+    quizReason: "雨课堂当前页面题型暂未适配（仅支持选择/判断/填空）",
+    documentReason: "雨课堂文档/课件任务暂未适配，请手动阅读",
     capabilities: {
-      supportedTaskKinds: ["video"]
+      supportedTaskKinds: ["video", "quiz", "homework"]
     }
   });
 
@@ -29361,8 +30842,8 @@ ${q.text}`;
   var zhidaoPlatform = createLinkPlatform({
     id: "zhidao",
     displayName: "知到",
-    hosts: ["zhihuishu.com"],
-    // CASLOGC / SESSION / vstoken 是知到登录后的常见 cookie；不把匿名 uuid 当登录态。
+    hosts: ["zhihuishu.com", "hike-teaching-center.polymas.com"],
+    // CASLOGC / SESSION / vstoken 是知到登录后的常见 cookie；不把匿名 uuid / acw_tc 当登录态。
     cookieNames: ["CASLOGC", "SESSION", "vstoken", "caslogin"],
     storageKeys: ["userInfo", "user_info", "zhihuishuUser", "zhihuishu_user"],
     userSelectors: [
@@ -29371,13 +30852,24 @@ ${q.text}`;
       '[class*="nickname"]',
       '[class*="avatar"]',
       '[class*="userInfo"]',
-      ".user-info"
+      ".user-info",
+      ".user-name",
+      ".nickname",
+      ".my-name"
     ],
     loginPathRe: /\/(?:login|signin|passport|sso|auth|cas)(?:\/|$)/i,
-    // 「study」不在目录正则里，避免把 videoStudy 任务页误判成目录
-    catalogPathRe: /(?:course|catalogue|catalog|chapter|learn|aidedteaching|onlineweb)/i,
-    taskPathRe: /(?:videoStudy|studyVideo|video|lesson|chapter|homework|exam|quiz|task|courseware)/i,
+    // 目录/学习页关键字；「study」不单独入内，避免把 videoStudy 任务页误判成目录
+    catalogPathRe: /(?:course|catalogue|catalog|chapter|learn|aidedteaching|onlineweb|onlinestuh5|ai-course-center|stuStudy|lessonList)/i,
+    // 任务/答题页关键字（hash 路由也要匹配：dohomework / doexamination 等）
+    taskPathRe: /(?:videoStudy|studyVideo|video|lesson|chapter|homework|exam|quiz|task|courseware|dohomework|doexamination|answer-homework|answer-exam|stuExamWeb)/i,
     catalogSelectors: [
+      // 智慧版共享课 / 翻转课 / 新形态 hike / 旧版共享课 / 2025 卡片式
+      ".child-info.hasvideo",
+      ".chapter-item",
+      ".file-item",
+      ".clearfix.video",
+      '[class*="card-container"]',
+      // 通用结构（保留启发式兜底）
       '[class*="chapter"]',
       '[class*="section"]',
       '[class*="lesson"]',
@@ -29390,13 +30882,63 @@ ${q.text}`;
       '[class*="point"]',
       "li[class]"
     ],
-    titleSelectors: ['[class*="title"]', '[class*="name"]', '[class*="text"]', ".title", ".name", "span", "a"],
-    urlAllow: /(?:course|chapter|lesson|video|study|homework|exam|quiz|task|learn)/i,
+    // 知到多版本目录项（学习页内嵌目录 / SPA 树节点）：可能没有 <a href>，靠点击切换任务
+    clickOnlySelectors: [
+      ".child-info.hasvideo",
+      ".file-item",
+      ".clearfix.video",
+      '[class*="card-container"]',
+      ".chapter-item",
+      ".chapter-content-second"
+    ],
+    titleSelectors: [
+      ".child-name",
+      "#lessonOrder",
+      ".catalogue_title",
+      ".file-name span[title]",
+      "span[title]",
+      ".item-name",
+      ".video-title",
+      ".common-text",
+      ".title",
+      ".name",
+      '[class*="title"]',
+      '[class*="name"]',
+      '[class*="text"]',
+      "span",
+      "a"
+    ],
+    statusSelectors: [
+      ".progress-num",
+      ".rate",
+      ".collapse-info-progress .progress-text",
+      '[role="progressbar"]',
+      ".status",
+      ".state",
+      '[class*="progress"]',
+      '[class*="finish"]',
+      '[class*="complete"]',
+      '[class*="status"]'
+    ],
+    unitSelectors: [
+      ".chapter-group",
+      ".chapter-name",
+      ".section-name",
+      ".section-item-collapse-info",
+      "[data-unit]",
+      "[data-unit-name]",
+      "[data-chapter]",
+      "[data-section]",
+      '[class*="chapter"]',
+      '[class*="unit"]',
+      '[class*="section"]'
+    ],
+    urlAllow: /(?:course|chapter|lesson|video|study|homework|exam|quiz|task|learn|aidedteaching|onlineweb|onlinestuh5|ai-course-center|catalogue|catalog|studentCards|answer-homework|answer-exam|stuExamWeb)/i,
     maxTasks: 400,
-    quizReason: "知到自动答题暂未适配；当前适配层只自动完成标准 HTML5 视频任务",
-    documentReason: "知到文档/课件任务暂未自动完成，请手动阅读",
+    quizReason: "知到当前页面题型暂未适配（仅支持选择/判断/填空）",
+    documentReason: "知到文档/课件任务暂未适配，请手动阅读",
     capabilities: {
-      supportedTaskKinds: ["video"]
+      supportedTaskKinds: ["video", "quiz", "homework"]
     }
   });
 
@@ -32075,7 +33617,7 @@ ${q.text}`;
       if (!collapsed && this._snapshot) this._render(this._snapshot);
       this._saveLayout();
     }
-    /** 注册油猴 / 脚本猫菜单命令（幂等；共 6 项高价值入口）。 */
+    /** 注册油猴 / 脚本猫菜单命令（幂等；共 7 项高价值入口）。 */
     registerMenuCommands() {
       if (this._menuRegistered) return;
       this._menuRegistered = true;
@@ -32090,6 +33632,16 @@ ${q.text}`;
       });
       gmRegisterMenuCommand("快速处理当前页", () => {
         void this._runner.quickSolve();
+      });
+      gmRegisterMenuCommand("切换平台活动账号（仅本地记录）", () => {
+        const switched = this._runner.switchPlatformAccount?.() ?? {
+          ok: false,
+          error: "当前页面不是多平台适配页面"
+        };
+        this._toastMessage(
+          switched.ok ? "已切换平台活动账号（不改变浏览器真实登录态）" : switched.error || "暂无可切换的账号记录",
+          switched.ok ? "success" : "error"
+        );
       });
       gmRegisterMenuCommand("清除官方答案缓存", () => {
         const cleared = this._runner.clearAnswerCache();
@@ -33541,7 +35093,9 @@ ${q.text}`;
         if (platformName) {
           const loginText = login ? login.loggedIn ? "已登录" : "未登录" : "登录态未知";
           const label = login?.accountLabel && login.accountLabel !== "已登录" && login.accountLabel !== "未登录" ? login.accountLabel : loginText;
-          this._platformBadge.title = `${platformName} · ${label}`;
+          const accounts = snapshot.platformAccounts ?? [];
+          const accountHint = accounts.length > 1 ? ` · 本地记录 ${accounts.length} 个账号（菜单可切换活动账号，真实登录态以浏览器会话为准）` : login?.source === "cached" ? "（本地记录，真实登录态以浏览器会话为准）" : "";
+          this._platformBadge.title = `${platformName} · ${label}${accountHint}`;
           this._platformBadge.classList.toggle("is-logged-in", Boolean(login?.loggedIn));
           this._platformBadge.classList.toggle("is-logged-out", login ? !login.loggedIn : false);
         }
@@ -34933,7 +36487,7 @@ ${q.text}`;
   // src/index.ts
   var VERSION = (() => {
     try {
-      return true ? "1.0.0-rc.1" : "1.0.0-rc.1";
+      return true ? "1.0.0-rc.2" : "1.0.0-rc.1";
     } catch {
       return "1.0.0-rc.1";
     }
