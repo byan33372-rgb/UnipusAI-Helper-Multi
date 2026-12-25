@@ -453,6 +453,34 @@ describe('目录扫描校准（真实结构 fixture）', () => {
     expect(clicked).toBe(true);
   });
 
+  it('re-locates a click-only task after the persisted element is lost', async () => {
+    const html = `<div class="logs-list"><div class="content-box"><section>
+         <h2>1.1 视频</h2>
+         <div class="tag"><svg><use xlink:href="#icon-shipin"></use></svg></div>
+         <div class="statistics-box"><span class="aside">未开始</span></div>
+       </section></div></div>`;
+    const url = 'https://www.yuketang.cn/v2/web/studentLog/123456';
+    const first = createWindow(html, url);
+    const tasks = await yuketangPlatform.scanTasks({ doc: first.doc, win: first.win });
+    // 模拟跨页/刷新后会话里的 _element 丢失
+    const persisted = { ...tasks[0], _element: null };
+
+    const second = createWindow(html, url);
+    let clicked = false;
+    second.doc.querySelectorAll('section, .content-box').forEach((node) => {
+      node.addEventListener('click', () => {
+        clicked = true;
+      });
+    });
+    const opened = await yuketangPlatform.openTask(persisted, {
+      win: second.win,
+      doc: second.doc,
+      navigate: () => {},
+    });
+    expect(opened).toBe('opened');
+    expect(clicked).toBe(true);
+  });
+
   it('scans zhidao wisdom, hike, legacy and card layouts', async () => {
     const wisdom = createWindow(
       `<div class="child-info hasvideo">

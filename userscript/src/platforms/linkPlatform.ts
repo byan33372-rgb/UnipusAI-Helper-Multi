@@ -215,6 +215,27 @@ export function createLinkPlatform(config: LinkPlatformConfig): PlatformAdapter 
         safeClick(element, context.win);
         return 'opened';
       }
+      // 从任务页返回目录 / 刷新后，会话里的 _element 无法持久化；用当前目录 DOM
+      // 重新扫描一遍，按稳定 id（或标题+单元）找回卡片再点击，避免批量第二项起全部 not_opened。
+      const fresh = scanCatalogCards(
+        context.doc ?? null,
+        config.id,
+        profile,
+        context.win ?? null,
+        currentHref(context.win ?? null),
+      );
+      const match =
+        fresh.find((item) => item.id === task.id) ??
+        fresh.find(
+          (item) =>
+            item.l1_title === task.l1_title &&
+            String(item.unit_label ?? '') === String(task.unit_label ?? ''),
+        );
+      if (match?._element && match._element.isConnected) {
+        context.logger?.info(`重新定位${config.displayName}任务：${match.l1_title || match.display}`);
+        safeClick(match._element, context.win);
+        return 'opened';
+      }
       context.logger?.warn(`${config.displayName}：任务缺少可用链接，无法打开`);
       return 'not_opened';
     },

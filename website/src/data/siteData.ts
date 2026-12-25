@@ -6,7 +6,7 @@
 export const site = {
   name: 'UnipusAI-Helper',
   version: 'v1.0.0-rc.1',
-  versionLabel: 'v1.0.0-rc.4',
+  versionLabel: 'v1.0.0-rc.5',
   desktopVersion: 'v3.9.23',
   license: 'AGPLv3',
   repoUrl: 'https://github.com/byan33372-rgb/UnipusAI-Helper-Multi',
@@ -55,7 +55,7 @@ export interface ReadmeBadge {
 export const readmeBadges: readonly ReadmeBadge[] = [
   {
     alt: 'Userscript v1.0.0-rc.1',
-    src: 'https://img.shields.io/badge/userscript-v1.0.0--rc.4-007AFF',
+    src: 'https://img.shields.io/badge/userscript-v1.0.0--rc.5-007AFF',
     href: site.releasesUrl,
   },
   {

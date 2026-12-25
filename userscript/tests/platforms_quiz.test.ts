@@ -101,6 +101,13 @@ function wireDialogFixture(doc: Document, win: any): { submitted: () => boolean 
   return { submitted: () => submitted };
 }
 
+/** 模拟真实页面提交成功后的状态（按钮变「已提交」并禁用）。 */
+function markSubmitSuccess(button: Element): void {
+  const btn = button as HTMLButtonElement;
+  btn.textContent = '已提交';
+  btn.disabled = true;
+}
+
 describe('quiz parser · 知到课中弹题', () => {
   it('parses title, options, pager and single choice type', () => {
     const { win, doc } = createWindow(makeDialogHtml());
@@ -364,8 +371,10 @@ describe('quiz solver · 知到弹题', () => {
       });
     });
     let multiSubmitted = false;
-    multi.doc.querySelector('.btn')!.addEventListener('click', () => {
+    const multiBtn = multi.doc.querySelector('.btn')!;
+    multiBtn.addEventListener('click', () => {
       multiSubmitted = true;
+      markSubmitSuccess(multiBtn);
     });
     const multiResult = await solveQuizPage({
       doc: multi.doc,
@@ -392,6 +401,8 @@ describe('quiz solver · 知到弹题', () => {
         picked.push(index);
       });
     });
+    const tfBtn = tf.doc.querySelector('.btn')!;
+    tfBtn.addEventListener('click', () => markSubmitSuccess(tfBtn));
     const tfResult = await solveQuizPage({
       doc: tf.doc,
       win: tf.win,
@@ -412,8 +423,10 @@ describe('quiz solver · 知到弹题', () => {
        </div>`,
     );
     let submitted = false;
-    doc.querySelector('.btn')!.addEventListener('click', () => {
+    const fillBtn = doc.querySelector('.btn')!;
+    fillBtn.addEventListener('click', () => {
       submitted = true;
+      markSubmitSuccess(fillBtn);
     });
     const result = await solveQuizPage({
       doc,
@@ -551,8 +564,10 @@ describe('quiz solver · 知到作业与雨课堂练习', () => {
       });
     });
     let submitted = false;
-    doc.querySelector('#submit')!.addEventListener('click', () => {
+    const hwSubmit = doc.querySelector('#submit')!;
+    hwSubmit.addEventListener('click', () => {
       submitted = true;
+      markSubmitSuccess(hwSubmit);
     });
     const result = await solveQuizPage({
       doc,
@@ -626,8 +641,10 @@ describe('quiz solver · 知到作业与雨课堂练习', () => {
       });
     });
     let submitted = 0;
-    doc.querySelector('.problem-fixedbar button')!.addEventListener('click', () => {
+    const exerciseSubmit = doc.querySelector('.problem-fixedbar button')!;
+    exerciseSubmit.addEventListener('click', () => {
       submitted += 1;
+      markSubmitSuccess(exerciseSubmit);
     });
     const result = await solveQuizPage({
       doc,
@@ -715,8 +732,10 @@ describe('linkPlatform quiz integration', () => {
       li.addEventListener('click', () => li.classList.add('selected'));
     });
     let submitted = false;
-    doc.querySelector('.problem-fixedbar button')!.addEventListener('click', () => {
+    const submitBtn = doc.querySelector('.problem-fixedbar button')!;
+    submitBtn.addEventListener('click', () => {
       submitted = true;
+      markSubmitSuccess(submitBtn);
     });
     const done = await yuketangPlatform.solveCurrentPage!({
       doc,
@@ -746,8 +765,10 @@ describe('linkPlatform quiz integration', () => {
       li.addEventListener('click', () => li.classList.add('selected'));
     });
     let submitted = false;
-    doc.querySelector('.problem-fixedbar button')!.addEventListener('click', () => {
+    const submitBtn = doc.querySelector('.problem-fixedbar button')!;
+    submitBtn.addEventListener('click', () => {
       submitted = true;
+      markSubmitSuccess(submitBtn);
     });
     const ask = vi.fn(async () => '[{"id":"q1","answer":"A"}]');
     const runner = new AppRunner({

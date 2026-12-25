@@ -47,8 +47,14 @@ describe('isExamPage', () => {
   });
 
   it('detects exam text signals (交卷 / 答题卡 + 考试/剩余时间)', () => {
-    const handIn = createWindow('<div class="subject_node">题目</div><button>交卷</button>');
+    const handIn = createWindow(
+      '<div class="subject_node">题目</div><div>考试</div><button>交卷</button>',
+    );
     expect(isExamPage(handIn.doc, handIn.win)).toBe(true);
+
+    // 普通练习也可能有「交卷」按钮：没有考试/剩余时间/答题卡上下文时不判考试页
+    const handInOnly = createWindow('<div class="subject_node">题目</div><button>交卷</button>');
+    expect(isExamPage(handInOnly.doc, handInOnly.win)).toBe(false);
 
     const card = createWindow(
       '<div class="subject_node">题目</div><div>答题卡</div><div>剩余时间 30:00</div><div>期末考试</div>',
@@ -61,6 +67,18 @@ describe('isExamPage', () => {
 });
 
 describe('solveQuizPage exam hard block', () => {
+  it('does not block a normal quiz page that only has a 交卷 button', async () => {
+    const { win, doc } = createWindow(`${HOMEWORK_HTML}<button>交卷</button>`);
+    const result = await solveQuizPage({
+      doc,
+      win,
+      platformId: 'zhidao',
+      platformName: '知到',
+      quizReason: '未适配',
+    });
+    expect(result.outcome).toBe('skipped_no_ai');
+  });
+
   it('skips an exam URL before parsing, without calling AI or clicking submit', async () => {
     const { win, doc } = createWindow(
       `${HOMEWORK_HTML}<button class="submit-btn">提交</button>`,

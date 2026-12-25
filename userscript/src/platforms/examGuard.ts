@@ -40,7 +40,8 @@ const EXAM_DOM_SELECTOR = [
   '[data-kaoshi]',
 ].join(', ');
 
-const EXAM_SUBMIT_TEXT_RE = /交卷|提交试卷/;
+const EXAM_SUBMIT_TEXT_RE = /提交试卷/;
+const EXAM_HAND_IN_RE = /交卷/;
 const EXAM_STRONG_TEXT_RE = /答题卡/;
 const EXAM_TIME_TEXT_RE = /剩余时间|考试时间/;
 const EXAM_WORD_RE = /考试/;
@@ -87,6 +88,13 @@ function textLooksLikeExam(doc: Document | null): boolean {
   const text = compactText(doc.body);
   if (!text) return false;
   if (EXAM_SUBMIT_TEXT_RE.test(text)) return true;
+  // 「交卷」在普通练习里也可能出现，必须配合考试/剩余时间/答题卡等上下文才判考试页
+  if (
+    EXAM_HAND_IN_RE.test(text) &&
+    (EXAM_WORD_RE.test(text) || EXAM_TIME_TEXT_RE.test(text) || EXAM_STRONG_TEXT_RE.test(text))
+  ) {
+    return true;
+  }
   if (EXAM_STRONG_TEXT_RE.test(text) && (EXAM_WORD_RE.test(text) || EXAM_TIME_TEXT_RE.test(text))) {
     return true;
   }

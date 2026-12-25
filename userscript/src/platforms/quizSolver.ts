@@ -48,6 +48,8 @@ export interface QuizSolverOptions {
   signal?: AbortSignal;
   logger?: Logger;
   askAi?: (prompt: string) => Promise<string | null>;
+  /** 点击提交后等待「提交成功」状态/确认弹窗的最长时间（默认 800ms，测试可缩短）。 */
+  submitVerifyMs?: number;
 }
 
 const SELECTED_CLASS_RE =
@@ -522,6 +524,99 @@ function hasSubmittedIndicator(root: ParentNode, win?: Window | null): boolean {
   return false;
 }
 
+const SUBMIT_SUCCESS_TEXT_RE = /提交成功|保存成功|已提交|提交完成|回答正确|回答错误/;
+const CONFIRM_DIALOG_SELECTOR =
+  '.el-message-box, .el-dialog, .ant-modal, [role="dialog"], .modal, .confirm, [class*="message-box"], [class*="confirm"]';
+const CONFIRM_TEXT_RE =
+  /确认提交|确定提交|提交后不可修改|是否提交|确认交卷|确定交卷|确定要提交|确认要提交|提交试卷/;
+const CONFIRM_BUTTON_RE = /^(?:确定|确认|提交|是的|是|继续)$/;
+const DEFAULT_SUBMIT_VERIFY_MS = 800;
+
+/** 查找「确认提交」弹窗及其确认按钮（排除取消/关闭/返回）。 */
+function findConfirmDialog(
+  doc: Document,
+  win: Window | null | undefined,
+): { root: Element; button: Element } | null {
+  let candidates: Element[] = [];
+  try {
+    candidates = [...doc.querySelectorAll(CONFIRM_DIALOG_SELECTOR)];
+  } catch {
+    return null;
+  }
+  for (const root of candidates) {
+    if (!isVisibleIn(root, win)) continue;
+    const text = quizText(root);
+    if (!text || !CONFIRM_TEXT_RE.test(text)) continue;
+    const button = findVisibleButtons(root, win).find((el) => {
+      const label = buttonTextOf(el).replace(/\s+/g, '');
+      return (
+        CONFIRM_BUTTON_RE.test(label) &&
+        !/取消|关闭|返回|放弃/.test(label) &&
+        !isDisabledControl(el)
+      );
+    });
+    if (button) return { root, button };
+  }
+  return null;
+}
+
+/** 提交后的成功信号：弹窗消失、提交按钮隐藏/禁用、或页面出现成功文案。 */
+function submitLooksSuccessful(
+  doc: Document,
+  win: Window | null | undefined,
+  submit: Element | null,
+  dialogRoot: Element | null,
+): boolean {
+  if (dialogRoot && !isVisibleIn(dialogRoot, win)) return true;
+  if (submit && (!submit.isConnected || !isVisibleIn(submit, win) || isDisabledControl(submit))) {
+    return true;
+  }
+  const text = doc.body ? quizText(doc.body) : '';
+  return Boolean(text && SUBMIT_SUCCESS_TEXT_RE.test(text));
+}
+
+/**
+ * 点击提交后等待确认弹窗/成功状态；超时未确认则返回 success=false，
+ * 由调用方返回 error（绝不把「只是点了一下按钮」当成已提交）。
+ */
+async function waitForSubmitResult(
+  doc: Document,
+  win: Window | null | undefined,
+  submit: Element,
+  dialogRoot: Element | null,
+  waitMs: number,
+): Promise<{ confirmed: boolean; success: boolean }> {
+  const deadline = Date.now() + Math.max(0, Math.trunc(waitMs));
+  let confirmed = false;
+  while (Date.now() <= deadline) {
+    if (!confirmed) {
+      const dialog = findConfirmDialog(doc, win);
+      if (dialog) {
+        safeClick(dialog.button, win);
+        confirmed = true;
+        await delay(40);
+        continue;
+      }
+    }
+    if (submitLooksSuccessful(doc, win, submit, dialogRoot)) {
+      return { confirmed, success: true };
+    }
+    await delay(40);
+  }
+  if (!confirmed) {
+    const dialog = findConfirmDialog(doc, win);
+    if (dialog) {
+      safeClick(dialog.button, win);
+      confirmed = true;
+      await delay(40);
+    }
+  }
+  if (submitLooksSuccessful(doc, win, submit, dialogRoot)) {
+    return { confirmed, success: true };
+  }
+  return { confirmed, success: false };
+}
+
 function questionTypesOf(questions: readonly PlatformQuizQuestion[]): string[] {
   return [...new Set(questions.map((question) => question.type))];
 }
@@ -559,24 +654,34 @@ async function solveZhidaoDialog(
   options: QuizSolverOptions,
 ): Promise<QuizSolveResult> {
   const win = options.win ?? doc.defaultView ?? null;
-  const dialogRoot = initial.questions[0]?.root ?? doc.querySelector('#playTopic-dialog');
-  const pagerNumbers = dialogRoot
-    ? [...dialogRoot.querySelectorAll('.el-pager .number')].filter((el) => isVisibleIn(el, win))
-    : [];
-  const pageCount = Math.max(1, pagerNumbers.length);
+  let dialogRoot = initial.questions[0]?.root ?? doc.querySelector('#playTopic-dialog');
+  const visiblePagers = (): Element[] =>
+    dialogRoot
+      ? [...dialogRoot.querySelectorAll('.el-pager .number')].filter((el) => isVisibleIn(el, win))
+      : [];
+  const pageCount = Math.max(1, visiblePagers().length);
   const answeredQuestions: PlatformQuizQuestion[] = [];
   let answered = 0;
+  let previousText = '';
 
   for (let page = 0; page < pageCount; page += 1) {
     if (options.signal?.aborted) return { outcome: 'error', reason: '已停止' };
     if (page > 0) {
-      const number = pagerNumbers[page];
+      // 分页节点可能被 Vue 重新渲染：每页重新查询，避免拿到已卸载的旧节点。
+      const number = visiblePagers()[page];
       if (!number) break;
       safeClick(number, win);
-      await delay(40);
+      const deadline = Date.now() + 300;
+      while (Date.now() < deadline) {
+        await delay(30);
+        const probe = parseZhidaoDialog(doc, win, page);
+        if (probe && quizText(probe.root) !== previousText) break;
+      }
     }
     const question = parseZhidaoDialog(doc, win, page);
     if (!question) continue;
+    dialogRoot = question.root;
+    previousText = quizText(question.root);
     // 弹题里若出现 checkbox（多选）但容器里没有显式题型标签，用 checkbox 信号修正
     if (question.type === 'single_choice' && question.typeText === '') {
       const hasCheckbox = Boolean(
@@ -633,8 +738,24 @@ async function solveZhidaoDialog(
     };
   }
   safeClick(submit, win);
-  await delay(30);
-  options.logger?.info?.(`${options.platformName ?? '平台'}：已作答并提交 ${answered} 题`);
+  const verify = await waitForSubmitResult(
+    doc,
+    win,
+    submit,
+    dialogRoot,
+    options.submitVerifyMs ?? DEFAULT_SUBMIT_VERIFY_MS,
+  );
+  if (!verify.success) {
+    return {
+      outcome: 'error',
+      reason: `已填 ${answered} 题并点击提交，但未检测到提交成功状态，请手动确认是否提交`,
+      answered,
+      question_types: questionTypesOf(answeredQuestions),
+    };
+  }
+  options.logger?.info?.(
+    `${options.platformName ?? '平台'}：已作答并提交 ${answered} 题${verify.confirmed ? '（已确认提交弹窗）' : ''}`,
+  );
   return {
     outcome: 'done',
     reason: `已作答并提交 ${answered} 题`,
@@ -763,8 +884,24 @@ export async function solveQuizPage(options: QuizSolverOptions): Promise<QuizSol
   }
   if (options.signal?.aborted) return { outcome: 'error', reason: '已停止', answered };
   safeClick(submit, win);
-  await delay(40);
-  options.logger?.info?.(`${options.platformName ?? '平台'}：已作答并提交 ${answered} 题`);
+  const verify = await waitForSubmitResult(
+    targetDoc,
+    win,
+    submit,
+    null,
+    options.submitVerifyMs ?? DEFAULT_SUBMIT_VERIFY_MS,
+  );
+  if (!verify.success) {
+    return {
+      outcome: 'error',
+      reason: `已填 ${answered} 题并点击提交，但未检测到提交成功状态，请手动确认是否提交`,
+      answered,
+      question_types: allTypes,
+    };
+  }
+  options.logger?.info?.(
+    `${options.platformName ?? '平台'}：已作答并提交 ${answered} 题${verify.confirmed ? '（已确认提交弹窗）' : ''}`,
+  );
   return {
     outcome: 'done',
     reason: `已作答并提交 ${answered} 题`,
