@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UnipusAI-Helper (U校园 AI 版全功能助手)
 // @namespace    https://github.com/byan33372-rgb/UnipusAI-Helper-Multi
-// @version      1.0.0-rc.4
+// @version      1.0.0-rc.5
 // @description  U 校园 AI 版自动化学习助手（多平台适配：U校园/雨课堂/知到）：支持双代播放器(course-v2/v3)、官方答案接口、OpenAI 兼容大模型、全题型自动作答、虚拟麦克风口语注入、学习时长模式与悬浮工作台。
 // @author       byan33372-rgb
 // @copyright    YSJohnson contributors (AGPL-3.0); independent build maintained by byan33372-rgb
@@ -25440,7 +25440,7 @@ ${q.text}`;
   }
   function defaultVersion() {
     try {
-      return true ? "1.0.0-rc.4" : "1.0.0-rc.1";
+      return true ? "1.0.0-rc.5" : "1.0.0-rc.1";
     } catch {
       return "1.0.0-rc.1";
     }
@@ -29482,7 +29482,8 @@ ${q.text}`;
     "[data-exam-paper-id]",
     "[data-kaoshi]"
   ].join(", ");
-  var EXAM_SUBMIT_TEXT_RE = /交卷|提交试卷/;
+  var EXAM_SUBMIT_TEXT_RE = /提交试卷/;
+  var EXAM_HAND_IN_RE = /交卷/;
   var EXAM_STRONG_TEXT_RE = /答题卡/;
   var EXAM_TIME_TEXT_RE = /剩余时间|考试时间/;
   var EXAM_WORD_RE = /考试/;
@@ -29520,6 +29521,9 @@ ${q.text}`;
     const text = compactText3(doc.body);
     if (!text) return false;
     if (EXAM_SUBMIT_TEXT_RE.test(text)) return true;
+    if (EXAM_HAND_IN_RE.test(text) && (EXAM_WORD_RE.test(text) || EXAM_TIME_TEXT_RE.test(text) || EXAM_STRONG_TEXT_RE.test(text))) {
+      return true;
+    }
     if (EXAM_STRONG_TEXT_RE.test(text) && (EXAM_WORD_RE.test(text) || EXAM_TIME_TEXT_RE.test(text))) {
       return true;
     }
@@ -30434,6 +30438,69 @@ ${q.text}`;
     }
     return false;
   }
+  var SUBMIT_SUCCESS_TEXT_RE = /提交成功|保存成功|已提交|提交完成|回答正确|回答错误/;
+  var CONFIRM_DIALOG_SELECTOR = '.el-message-box, .el-dialog, .ant-modal, [role="dialog"], .modal, .confirm, [class*="message-box"], [class*="confirm"]';
+  var CONFIRM_TEXT_RE = /确认提交|确定提交|提交后不可修改|是否提交|确认交卷|确定交卷|确定要提交|确认要提交|提交试卷/;
+  var CONFIRM_BUTTON_RE = /^(?:确定|确认|提交|是的|是|继续)$/;
+  var DEFAULT_SUBMIT_VERIFY_MS = 800;
+  function findConfirmDialog(doc, win) {
+    let candidates = [];
+    try {
+      candidates = [...doc.querySelectorAll(CONFIRM_DIALOG_SELECTOR)];
+    } catch {
+      return null;
+    }
+    for (const root of candidates) {
+      if (!isVisibleIn(root, win)) continue;
+      const text = quizText(root);
+      if (!text || !CONFIRM_TEXT_RE.test(text)) continue;
+      const button = findVisibleButtons(root, win).find((el) => {
+        const label = buttonTextOf(el).replace(/\s+/g, "");
+        return CONFIRM_BUTTON_RE.test(label) && !/取消|关闭|返回|放弃/.test(label) && !isDisabledControl(el);
+      });
+      if (button) return { root, button };
+    }
+    return null;
+  }
+  function submitLooksSuccessful(doc, win, submit, dialogRoot) {
+    if (dialogRoot && !isVisibleIn(dialogRoot, win)) return true;
+    if (submit && (!submit.isConnected || !isVisibleIn(submit, win) || isDisabledControl(submit))) {
+      return true;
+    }
+    const text = doc.body ? quizText(doc.body) : "";
+    return Boolean(text && SUBMIT_SUCCESS_TEXT_RE.test(text));
+  }
+  async function waitForSubmitResult(doc, win, submit, dialogRoot, waitMs) {
+    const deadline = Date.now() + Math.max(0, Math.trunc(waitMs));
+    let confirmed = false;
+    while (Date.now() <= deadline) {
+      if (!confirmed) {
+        const dialog = findConfirmDialog(doc, win);
+        if (dialog) {
+          safeClick(dialog.button, win);
+          confirmed = true;
+          await delay(40);
+          continue;
+        }
+      }
+      if (submitLooksSuccessful(doc, win, submit, dialogRoot)) {
+        return { confirmed, success: true };
+      }
+      await delay(40);
+    }
+    if (!confirmed) {
+      const dialog = findConfirmDialog(doc, win);
+      if (dialog) {
+        safeClick(dialog.button, win);
+        confirmed = true;
+        await delay(40);
+      }
+    }
+    if (submitLooksSuccessful(doc, win, submit, dialogRoot)) {
+      return { confirmed, success: true };
+    }
+    return { confirmed, success: false };
+  }
   function questionTypesOf(questions) {
     return [...new Set(questions.map((question) => question.type))];
   }
@@ -30461,21 +30528,29 @@ ${q.text}`;
   }
   async function solveZhidaoDialog(doc, initial, options) {
     const win = options.win ?? doc.defaultView ?? null;
-    const dialogRoot = initial.questions[0]?.root ?? doc.querySelector("#playTopic-dialog");
-    const pagerNumbers = dialogRoot ? [...dialogRoot.querySelectorAll(".el-pager .number")].filter((el) => isVisibleIn(el, win)) : [];
-    const pageCount = Math.max(1, pagerNumbers.length);
+    let dialogRoot = initial.questions[0]?.root ?? doc.querySelector("#playTopic-dialog");
+    const visiblePagers = () => dialogRoot ? [...dialogRoot.querySelectorAll(".el-pager .number")].filter((el) => isVisibleIn(el, win)) : [];
+    const pageCount = Math.max(1, visiblePagers().length);
     const answeredQuestions = [];
     let answered = 0;
+    let previousText = "";
     for (let page = 0; page < pageCount; page += 1) {
       if (options.signal?.aborted) return { outcome: "error", reason: "已停止" };
       if (page > 0) {
-        const number = pagerNumbers[page];
+        const number = visiblePagers()[page];
         if (!number) break;
         safeClick(number, win);
-        await delay(40);
+        const deadline = Date.now() + 300;
+        while (Date.now() < deadline) {
+          await delay(30);
+          const probe = parseZhidaoDialog(doc, win, page);
+          if (probe && quizText(probe.root) !== previousText) break;
+        }
       }
       const question = parseZhidaoDialog(doc, win, page);
       if (!question) continue;
+      dialogRoot = question.root;
+      previousText = quizText(question.root);
       if (question.type === "single_choice" && question.typeText === "") {
         const hasCheckbox = Boolean(
           question.root.querySelector('.el-checkbox, input[type="checkbox"], [role="checkbox"]')
@@ -30530,8 +30605,24 @@ ${q.text}`;
       };
     }
     safeClick(submit, win);
-    await delay(30);
-    options.logger?.info?.(`${options.platformName ?? "平台"}：已作答并提交 ${answered} 题`);
+    const verify = await waitForSubmitResult(
+      doc,
+      win,
+      submit,
+      dialogRoot,
+      options.submitVerifyMs ?? DEFAULT_SUBMIT_VERIFY_MS
+    );
+    if (!verify.success) {
+      return {
+        outcome: "error",
+        reason: `已填 ${answered} 题并点击提交，但未检测到提交成功状态，请手动确认是否提交`,
+        answered,
+        question_types: questionTypesOf(answeredQuestions)
+      };
+    }
+    options.logger?.info?.(
+      `${options.platformName ?? "平台"}：已作答并提交 ${answered} 题${verify.confirmed ? "（已确认提交弹窗）" : ""}`
+    );
     return {
       outcome: "done",
       reason: `已作答并提交 ${answered} 题`,
@@ -30640,8 +30731,24 @@ ${q.text}`;
     }
     if (options.signal?.aborted) return { outcome: "error", reason: "已停止", answered };
     safeClick(submit, win);
-    await delay(40);
-    options.logger?.info?.(`${options.platformName ?? "平台"}：已作答并提交 ${answered} 题`);
+    const verify = await waitForSubmitResult(
+      targetDoc,
+      win,
+      submit,
+      null,
+      options.submitVerifyMs ?? DEFAULT_SUBMIT_VERIFY_MS
+    );
+    if (!verify.success) {
+      return {
+        outcome: "error",
+        reason: `已填 ${answered} 题并点击提交，但未检测到提交成功状态，请手动确认是否提交`,
+        answered,
+        question_types: allTypes
+      };
+    }
+    options.logger?.info?.(
+      `${options.platformName ?? "平台"}：已作答并提交 ${answered} 题${verify.confirmed ? "（已确认提交弹窗）" : ""}`
+    );
     return {
       outcome: "done",
       reason: `已作答并提交 ${answered} 题`,
@@ -30772,6 +30879,21 @@ ${q.text}`;
         const element = task._element;
         if (element && element.isConnected) {
           safeClick(element, context.win);
+          return "opened";
+        }
+        const fresh = scanCatalogCards(
+          context.doc ?? null,
+          config.id,
+          profile,
+          context.win ?? null,
+          currentHref4(context.win ?? null)
+        );
+        const match = fresh.find((item) => item.id === task.id) ?? fresh.find(
+          (item) => item.l1_title === task.l1_title && String(item.unit_label ?? "") === String(task.unit_label ?? "")
+        );
+        if (match?._element && match._element.isConnected) {
+          context.logger?.info(`重新定位${config.displayName}任务：${match.l1_title || match.display}`);
+          safeClick(match._element, context.win);
           return "opened";
         }
         context.logger?.warn(`${config.displayName}：任务缺少可用链接，无法打开`);
@@ -36569,7 +36691,7 @@ ${q.text}`;
   // src/index.ts
   var VERSION = (() => {
     try {
-      return true ? "1.0.0-rc.4" : "1.0.0-rc.1";
+      return true ? "1.0.0-rc.5" : "1.0.0-rc.1";
     } catch {
       return "1.0.0-rc.1";
     }
