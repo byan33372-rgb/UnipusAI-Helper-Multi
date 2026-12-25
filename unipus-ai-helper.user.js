@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UnipusAI-Helper (U校园 AI 版全功能助手)
 // @namespace    https://github.com/byan33372-rgb/UnipusAI-Helper-Multi
-// @version      1.0.0-rc.3
+// @version      1.0.0-rc.4
 // @description  U 校园 AI 版自动化学习助手（多平台适配：U校园/雨课堂/知到）：支持双代播放器(course-v2/v3)、官方答案接口、OpenAI 兼容大模型、全题型自动作答、虚拟麦克风口语注入、学习时长模式与悬浮工作台。
 // @author       byan33372-rgb
 // @copyright    YSJohnson contributors (AGPL-3.0); independent build maintained by byan33372-rgb
@@ -25440,7 +25440,7 @@ ${q.text}`;
   }
   function defaultVersion() {
     try {
-      return true ? "1.0.0-rc.3" : "1.0.0-rc.1";
+      return true ? "1.0.0-rc.4" : "1.0.0-rc.1";
     } catch {
       return "1.0.0-rc.1";
     }
@@ -29465,6 +29465,76 @@ ${q.text}`;
     });
   }
 
+  // src/platforms/examGuard.ts
+  var EXAM_URL_RE = /(?:^|[/#?&._=-])(?:exam|exams|examination|kaoshi)(?:[/#?&._=-]|$)|(?:answer-exam|stu-exam|doexamination|stuexamweb|exam[-_]?paper|examId|exam_id)/i;
+  var EXAM_TOKEN_RE = /(?:^|[-_])(?:exam|exams|examination|kaoshi)(?:$|[-_]|[A-Z0-9])/;
+  var EXAM_DOM_SELECTOR = [
+    '[class*="exam"]',
+    '[class*="Exam"]',
+    '[class*="EXAM"]',
+    '[class*="kaoshi"]',
+    '[class*="Kaoshi"]',
+    '[id*="exam"]',
+    '[id*="Exam"]',
+    '[id*="kaoshi"]',
+    "[data-exam]",
+    "[data-exam-id]",
+    "[data-exam-paper-id]",
+    "[data-kaoshi]"
+  ].join(", ");
+  var EXAM_SUBMIT_TEXT_RE = /交卷|提交试卷/;
+  var EXAM_STRONG_TEXT_RE = /答题卡/;
+  var EXAM_TIME_TEXT_RE = /剩余时间|考试时间/;
+  var EXAM_WORD_RE = /考试/;
+  function urlLooksLikeExam(href) {
+    const raw = String(href ?? "").trim();
+    if (!raw) return false;
+    let target = raw;
+    try {
+      const url = new URL(raw);
+      target = `${url.pathname}${url.search}${url.hash}`;
+    } catch {
+    }
+    return EXAM_URL_RE.test(target);
+  }
+  function domLooksLikeExam(doc, win) {
+    if (!doc) return false;
+    let candidates;
+    try {
+      candidates = [...doc.querySelectorAll(EXAM_DOM_SELECTOR)];
+    } catch {
+      candidates = [];
+    }
+    for (const element of candidates) {
+      if (!isReallyVisible(element, win)) continue;
+      const tokens2 = [element.id, ...element.classList].filter(Boolean).join(" ");
+      if (tokens2 && EXAM_TOKEN_RE.test(tokens2)) return true;
+      if (element.hasAttribute("data-exam") || element.hasAttribute("data-exam-id") || element.hasAttribute("data-exam-paper-id") || element.hasAttribute("data-kaoshi")) {
+        return true;
+      }
+    }
+    return false;
+  }
+  function textLooksLikeExam(doc) {
+    if (!doc?.body) return false;
+    const text = compactText3(doc.body);
+    if (!text) return false;
+    if (EXAM_SUBMIT_TEXT_RE.test(text)) return true;
+    if (EXAM_STRONG_TEXT_RE.test(text) && (EXAM_WORD_RE.test(text) || EXAM_TIME_TEXT_RE.test(text))) {
+      return true;
+    }
+    if (EXAM_WORD_RE.test(text) && EXAM_TIME_TEXT_RE.test(text)) return true;
+    return false;
+  }
+  function isExamPage(doc, win) {
+    const targetDoc = doc ?? null;
+    const targetWin = win ?? targetDoc?.defaultView ?? null;
+    if (urlLooksLikeExam(currentHref4(targetWin))) return true;
+    if (domLooksLikeExam(targetDoc, targetWin)) return true;
+    if (textLooksLikeExam(targetDoc)) return true;
+    return false;
+  }
+
   // src/platforms/media.ts
   function visibleMedia(doc, win) {
     if (!doc) return null;
@@ -30474,6 +30544,12 @@ ${q.text}`;
     const win = options.win ?? doc?.defaultView ?? null;
     if (options.signal?.aborted) return { outcome: "error", reason: "已停止" };
     if (!doc) return { outcome: "skipped_unsupported", reason: options.quizReason };
+    if (isExamPage(doc, win)) {
+      return {
+        outcome: "skipped_unsupported",
+        reason: `${options.platformName ?? "平台"}：检测到考试页，已跳过自动作答`
+      };
+    }
     const parsed = parseQuizPage(doc, win);
     if (parsed.scene === "none" || !parsed.questions.length) {
       return { outcome: "skipped_unsupported", reason: options.quizReason };
@@ -30703,6 +30779,12 @@ ${q.text}`;
       },
       async solveCurrentPage(context) {
         if (context.signal?.aborted) return { outcome: "error", reason: "已停止" };
+        if (isExamPage(context.doc ?? null, context.win ?? null)) {
+          return {
+            outcome: "skipped_unsupported",
+            reason: `${config.displayName}：检测到考试页，已跳过自动作答`
+          };
+        }
         const kind = context.task?.task_kind ?? inferTaskKind(context.doc ?? null, context.win ?? null);
         if (kind === "video") {
           const result = await playMediaToEnd(context.doc ?? null, {
@@ -36487,7 +36569,7 @@ ${q.text}`;
   // src/index.ts
   var VERSION = (() => {
     try {
-      return true ? "1.0.0-rc.3" : "1.0.0-rc.1";
+      return true ? "1.0.0-rc.4" : "1.0.0-rc.1";
     } catch {
       return "1.0.0-rc.1";
     }
