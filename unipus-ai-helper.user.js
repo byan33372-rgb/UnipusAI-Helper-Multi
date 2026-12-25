@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UnipusAI-Helper (U校园 AI 版全功能助手)
 // @namespace    https://github.com/byan33372-rgb/UnipusAI-Helper-Multi
-// @version      1.0.0-rc.5
+// @version      1.0.0-rc.6
 // @description  U 校园 AI 版自动化学习助手（多平台适配：U校园/雨课堂/知到）：支持双代播放器(course-v2/v3)、官方答案接口、OpenAI 兼容大模型、全题型自动作答、虚拟麦克风口语注入、学习时长模式与悬浮工作台。
 // @author       byan33372-rgb
 // @copyright    YSJohnson contributors (AGPL-3.0); independent build maintained by byan33372-rgb
@@ -25440,7 +25440,7 @@ ${q.text}`;
   }
   function defaultVersion() {
     try {
-      return true ? "1.0.0-rc.5" : "1.0.0-rc.1";
+      return true ? "1.0.0-rc.6" : "1.0.0-rc.1";
     } catch {
       return "1.0.0-rc.1";
     }
@@ -29029,7 +29029,16 @@ ${q.text}`;
 
   // src/platforms/login.ts
   var DEFAULT_LOGIN_PATH_RE = /\/(?:login|signin|sign-in|passport|sso|auth)(?:\/|$)/i;
-  var ACCOUNT_FIELDS = ["userName", "username", "nickname", "name", "realName", "account", "mobile", "displayName"];
+  var ACCOUNT_FIELDS = [
+    "userName",
+    "username",
+    "name",
+    "realName",
+    "account",
+    "mobile",
+    "displayName",
+    "nickname"
+  ];
   var CREDENTIAL_STORAGE_KEYS = /* @__PURE__ */ new Set([
     "Authorization",
     "authorization",
@@ -29130,7 +29139,15 @@ ${q.text}`;
     const storageHit = storageKeys.some((key) => storageValue(win, key).length > 0);
     const visibleAccount = readVisibleAccount(doc, options.userSelectors ?? [], win);
     const storedAccount = readAccountFromStorage(win, storageKeys);
-    const loggedIn = cookieHit || storageHit || Boolean(visibleAccount);
+    const loginSelectorHit = (options.loggedInSelectors ?? []).some((selector) => {
+      if (!doc) return false;
+      try {
+        return [...doc.querySelectorAll(selector)].some((element) => isReallyVisible(element, win));
+      } catch {
+        return false;
+      }
+    });
+    const loggedIn = cookieHit || storageHit || Boolean(visibleAccount) || loginSelectorHit;
     const accountLabel = visibleAccount || storedAccount || (loggedIn ? "已登录" : "未登录");
     return {
       loggedIn,
@@ -29151,6 +29168,7 @@ ${q.text}`;
   var QUIZ_TEXT_RE = /测验|测试|作业|考试|quiz|exam|homework|习题|答题|练习|测评|zuoye|lianxi|ceping/i;
   var DOC_TEXT_RE = /文档|课件|ppt|pdf|资料|阅读|图文|kejian/i;
   var EXAM_TEXT_RE = /考试|exam|kaoshi/i;
+  var NON_TASK_TAG_RE = /^(?:ketang|qiandao|gonggao|zhibo|jianmianhui|dayi|sign|notice|live)$/i;
   var FINISH_ICON_SELECTORS = [
     ".child-check",
     ".time_icofinish",
@@ -29437,9 +29455,15 @@ ${q.text}`;
       );
       const unit = unitOf(node, unitSelectors, win);
       const tagText = typeTagOf(node);
+      if (tagText.split(/\s+/).some((tag) => NON_TASK_TAG_RE.test(tag))) {
+        return null;
+      }
       const typeText = tagText ? tagText : safeQueryAll(node, '[class*="type"], [class*="kind"]').map((el) => compactText3(el)).filter((text) => text && text.length <= 24).join(" ");
       let kind = taskKindFromText(`${title} ${typeText}`, href);
       if (kind === "quiz" && EXAM_TEXT_RE.test(`${title} ${typeText}`)) kind = "unknown";
+      if (kind === "unknown" && status === "unknown" && !href && !tagText) {
+        return null;
+      }
       const task = {
         id: hashTaskId(platform, key),
         l1_idx: index,
@@ -29462,7 +29486,7 @@ ${q.text}`;
         _directory_url: base
       };
       return task;
-    });
+    }).filter((task) => Boolean(task));
   }
 
   // src/platforms/examGuard.ts
@@ -30775,10 +30799,12 @@ ${q.text}`;
     const path = pathOf(href);
     const route = routeOf(href) || path;
     if (config.loginPathRe.test(path) || hasVisiblePasswordForm(doc, win)) return "login";
-    if (hasVisibleMatch(doc, win, "video, audio")) return "task";
-    if (hasVisibleMatch(doc, win, STRONG_QUIZ_SELECTOR)) return "task";
-    if (config.catalogPathRe.test(route)) return "catalog";
+    const resolved = resolveQuizDocument(doc, win) ?? doc;
+    const resolvedWin = resolved?.defaultView ?? win;
+    if (hasVisibleMatch(resolved, resolvedWin, "video, audio")) return "task";
+    if (hasVisibleMatch(resolved, resolvedWin, STRONG_QUIZ_SELECTOR)) return "task";
     if (config.taskPathRe.test(route)) return "task";
+    if (config.catalogPathRe.test(route)) return "catalog";
     for (const selector of config.catalogSelectors) {
       let elements;
       try {
@@ -30806,13 +30832,15 @@ ${q.text}`;
   }
   function inferTaskKind(doc, win) {
     if (!doc) return "unknown";
-    if (hasVisibleMatch(doc, win, "video, audio")) return "video";
-    if (hasVisibleMatch(doc, win, STRONG_QUIZ_SELECTOR) || hasVisibleMatch(doc, win, WEAK_QUIZ_SELECTOR)) {
+    const resolved = resolveQuizDocument(doc, win) ?? doc;
+    const resolvedWin = resolved?.defaultView ?? win;
+    if (hasVisibleMatch(resolved, resolvedWin, "video, audio")) return "video";
+    if (hasVisibleMatch(resolved, resolvedWin, STRONG_QUIZ_SELECTOR) || hasVisibleMatch(resolved, resolvedWin, WEAK_QUIZ_SELECTOR)) {
       return "quiz";
     }
     if (hasVisibleMatch(
-      doc,
-      win,
+      resolved,
+      resolvedWin,
       '[class*="ppt"], [class*="pdf"], [class*="document"], [class*="courseware"], [class*="kejian"]'
     )) {
       return "document";
@@ -30859,6 +30887,7 @@ ${q.text}`;
           cookieNames: config.cookieNames,
           storageKeys: config.storageKeys,
           userSelectors: config.userSelectors,
+          loggedInSelectors: config.loggedInSelectors,
           loginPathRe: config.loginPathRe
         });
       },
@@ -30950,6 +30979,11 @@ ${q.text}`;
     // 只检查存在性，不读取值；cookie 只认 sessionid，避免匿名 cookie 误判。
     cookieNames: ["sessionid"],
     storageKeys: [
+      // 真实页面实测：sessionid 是 HttpOnly，document.cookie 读不到；
+      // 登录态由 user_profile / UserID / Auth 与头像 DOM 兜底。
+      "user_profile",
+      "UserID",
+      "Auth",
       "Authorization",
       "YX_USER_INFO",
       "yx_user_info",
@@ -30967,10 +31001,13 @@ ${q.text}`;
       ".user-name",
       ".nickname"
     ],
+    // 无文本的登录信号：真实学习空间右上角头像 img[alt="头像"] 可见即已登录
+    loggedInSelectors: ['img[alt="头像"]', '[class*="avatar"]'],
     loginPathRe: /\/(?:login|signin|sign-in|passport|sso|auth|pc\/login)(?:\/|$)/i,
-    // 「studycontent / studentLog / ai-workspace」是目录/学习页；任务页（xcloud、exercise 等）不在其中
+    // 「studycontent / studentLog / ai-workspace」是目录/学习页；任务页（exercise/xcloud 等）不在其中
     catalogPathRe: /(?:course-list|courselist|mycourse|course-detail|\/course\/|\/learn\/|\/studentLog(?:\/|$)|\/studycontent(?:\/|$)|\/pro\/lms\/(?!.*studycontent)|\/ai-workspace\/lms-graph|\/v2\/web\/index(?:\/|$))/i,
-    taskPathRe: /(?:xcloud|video-student|ai-workspace|lms-graph|iframe-exercise|studentCards|student-lesson-report|fullscreen|video|lesson|chapter|task|homework|quiz|exam|activity|study)/i,
+    // 只保留明确的任务 URL 标记；ai-workspace/lms-graph 本身是目录，不能再笼统判任务页
+    taskPathRe: /(?:\/exercise\/|\/exer(?:\/|$|\?)|[?&]node_id=|\/iframe-exercise\/|\/xcloud\/|\/video-student\/|\/studentCards\/|\/student-lesson-report\/|\/fullscreen\/|\/activity\/)/i,
     catalogSelectors: [
       // 雨课堂 v2 目录（studentLog）：每个条目里的 section 卡片 / 批量展开后的叶子节点
       ".logs-list .content-box section",
@@ -31064,8 +31101,9 @@ ${q.text}`;
     loginPathRe: /\/(?:login|signin|passport|sso|auth|cas)(?:\/|$)/i,
     // 目录/学习页关键字；「study」不单独入内，避免把 videoStudy 任务页误判成目录
     catalogPathRe: /(?:course|catalogue|catalog|chapter|learn|aidedteaching|onlineweb|onlinestuh5|ai-course-center|stuStudy|lessonList)/i,
-    // 任务/答题页关键字（hash 路由也要匹配：dohomework / doexamination 等）
-    taskPathRe: /(?:videoStudy|studyVideo|video|lesson|chapter|homework|exam|quiz|task|courseware|dohomework|doexamination|answer-homework|answer-exam|stuExamWeb)/i,
+    // 任务/答题页关键字（hash 路由也要匹配：dohomework / doexamination 等）；
+    // 目录页 lessonList 不能被笼统的 lesson 命中，因此只保留明确任务路径。
+    taskPathRe: /(?:videoStudy|studyVideo|\/video(?:\/|$|\?)|\/lesson(?:\/|$|\?)|\/homework(?:\/|$|\?)|\/exam(?:\/|$|\?)|\/quiz(?:\/|$|\?)|\/task(?:\/|$|\?)|\/courseware(?:\/|$|\?)|dohomework|doexamination|answer-homework|answer-exam|stuExamWeb)/i,
     catalogSelectors: [
       // 智慧版共享课 / 翻转课 / 新形态 hike / 旧版共享课 / 2025 卡片式
       ".child-info.hasvideo",
@@ -36691,7 +36729,7 @@ ${q.text}`;
   // src/index.ts
   var VERSION = (() => {
     try {
-      return true ? "1.0.0-rc.5" : "1.0.0-rc.1";
+      return true ? "1.0.0-rc.6" : "1.0.0-rc.1";
     } catch {
       return "1.0.0-rc.1";
     }
