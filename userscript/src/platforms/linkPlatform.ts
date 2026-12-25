@@ -9,6 +9,7 @@ import { safeClick } from '../browser/domUtils';
 import { isReallyVisible } from '../browser/domUtils';
 import { hasVisiblePasswordForm, readPageLoginState } from './login';
 import { scanCatalogCards, type CardScanProfile } from './dom';
+import { isExamPage } from './examGuard';
 import { playMediaToEnd } from './media';
 import { solveQuizPage } from './quizSolver';
 import { currentHref, pathOf, routeOf } from './url';
@@ -220,6 +221,12 @@ export function createLinkPlatform(config: LinkPlatformConfig): PlatformAdapter 
 
     async solveCurrentPage(context: PlatformSolveContext): Promise<PlatformSolveResult> {
       if (context.signal?.aborted) return { outcome: 'error', reason: '已停止' };
+      if (isExamPage(context.doc ?? null, context.win ?? null)) {
+        return {
+          outcome: 'skipped_unsupported',
+          reason: `${config.displayName}：检测到考试页，已跳过自动作答`,
+        };
+      }
       const kind = context.task?.task_kind ?? inferTaskKind(context.doc ?? null, context.win ?? null);
       if (kind === 'video') {
         const result = await playMediaToEnd(context.doc ?? null, {

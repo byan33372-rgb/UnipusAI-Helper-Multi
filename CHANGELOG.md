@@ -4,6 +4,16 @@
 
 ---
 
+## Userscript v1.0.0-rc.4（2026-12-26）
+
+考试页硬拦截：直接打开雨课堂/知到考试页时也不再按普通 quiz 自动作答或提交。
+
+- `[fix]` 新增 `userscript/src/platforms/examGuard.ts`：通过 URL/hash/query（`exam`/`kaoshi`/`answer-exam`/`doexamination` 等）、考试专属 DOM（`exam-paper`/`examPaper`/`kaoshi`/`[data-exam]` 等）与可见文本（`交卷`/`提交试卷`/`答题卡`+`考试`/`剩余时间`）三类信号识别考试页，同时排除 `example` 等普通类名误判
+- `[fix]` `solveQuizPage` 与平台 `solveCurrentPage` 双重拦截考试页，返回 `skipped_unsupported` 并记录原因；不调用 AI、不点击提交
+- `[test]` 新增 `userscript/tests/platforms_exam_guard.test.ts`（8 项）；全量 `npm run check` 861/861 通过
+
+---
+
 ## Userscript v1.0.0-rc.3（2026-12-24）
 
 基于上游 `YSJohnson/UnipusAI-Helper` 最新 `main`（`d920616`，2026-12-21）核对后的独立魔改版重发。

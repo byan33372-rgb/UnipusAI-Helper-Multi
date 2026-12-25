@@ -22,6 +22,7 @@ import {
 } from '../browser/domUtils';
 import { limitTextAnswer } from '../core/answerParser';
 import type { Logger } from '../core/logger';
+import { isExamPage } from './examGuard';
 import type { PlatformId } from './types';
 import type { PlatformSolveResult } from './types';
 import {
@@ -650,6 +651,13 @@ export async function solveQuizPage(options: QuizSolverOptions): Promise<QuizSol
   const win = options.win ?? doc?.defaultView ?? null;
   if (options.signal?.aborted) return { outcome: 'error', reason: '已停止' };
   if (!doc) return { outcome: 'skipped_unsupported', reason: options.quizReason };
+  // 考试页硬拦截：即使直接打开考试 URL，也不得按普通 quiz 自动作答/提交。
+  if (isExamPage(doc, win)) {
+    return {
+      outcome: 'skipped_unsupported',
+      reason: `${options.platformName ?? '平台'}：检测到考试页，已跳过自动作答`,
+    };
+  }
 
   const parsed = parseQuizPage(doc, win);
   if (parsed.scene === 'none' || !parsed.questions.length) {
