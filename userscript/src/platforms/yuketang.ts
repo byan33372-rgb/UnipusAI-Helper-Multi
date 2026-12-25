@@ -28,6 +28,11 @@ export const yuketangPlatform = createLinkPlatform({
   // 只检查存在性，不读取值；cookie 只认 sessionid，避免匿名 cookie 误判。
   cookieNames: ['sessionid'],
   storageKeys: [
+    // 真实页面实测：sessionid 是 HttpOnly，document.cookie 读不到；
+    // 登录态由 user_profile / UserID / Auth 与头像 DOM 兜底。
+    'user_profile',
+    'UserID',
+    'Auth',
     'Authorization',
     'YX_USER_INFO',
     'yx_user_info',
@@ -45,12 +50,15 @@ export const yuketangPlatform = createLinkPlatform({
     '.user-name',
     '.nickname',
   ],
+  // 无文本的登录信号：真实学习空间右上角头像 img[alt="头像"] 可见即已登录
+  loggedInSelectors: ['img[alt="头像"]', '[class*="avatar"]'],
   loginPathRe: /\/(?:login|signin|sign-in|passport|sso|auth|pc\/login)(?:\/|$)/i,
-  // 「studycontent / studentLog / ai-workspace」是目录/学习页；任务页（xcloud、exercise 等）不在其中
+  // 「studycontent / studentLog / ai-workspace」是目录/学习页；任务页（exercise/xcloud 等）不在其中
   catalogPathRe:
     /(?:course-list|courselist|mycourse|course-detail|\/course\/|\/learn\/|\/studentLog(?:\/|$)|\/studycontent(?:\/|$)|\/pro\/lms\/(?!.*studycontent)|\/ai-workspace\/lms-graph|\/v2\/web\/index(?:\/|$))/i,
+  // 只保留明确的任务 URL 标记；ai-workspace/lms-graph 本身是目录，不能再笼统判任务页
   taskPathRe:
-    /(?:xcloud|video-student|ai-workspace|lms-graph|iframe-exercise|studentCards|student-lesson-report|fullscreen|video|lesson|chapter|task|homework|quiz|exam|activity|study)/i,
+    /(?:\/exercise\/|\/exer(?:\/|$|\?)|[?&]node_id=|\/iframe-exercise\/|\/xcloud\/|\/video-student\/|\/studentCards\/|\/student-lesson-report\/|\/fullscreen\/|\/activity\/)/i,
 
   catalogSelectors: [
     // 雨课堂 v2 目录（studentLog）：每个条目里的 section 卡片 / 批量展开后的叶子节点

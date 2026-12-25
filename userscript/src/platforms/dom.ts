@@ -22,6 +22,8 @@ const QUIZ_TEXT_RE =
 const DOC_TEXT_RE = /文档|课件|ppt|pdf|资料|阅读|图文|kejian/i;
 /** 雨课堂考试（kaoshi）区域不自动作答；标题含「考试」也按未适配处理。 */
 const EXAM_TEXT_RE = /考试|exam|kaoshi/i;
+/** 课堂签到/公告/直播等不是可自动执行的学习任务，目录扫描时直接排除。 */
+const NON_TASK_TAG_RE = /^(?:ketang|qiandao|gonggao|zhibo|jianmianhui|dayi|sign|notice|live)$/i;
 
 /** 只认明确的完成图标，避免把含 finish/done 字样的外层容器误判为已完成。 */
 const FINISH_ICON_SELECTORS: readonly string[] = [
@@ -413,6 +415,10 @@ export function scanCatalogCards(
     );
     const unit = unitOf(node, unitSelectors, win);
     const tagText = typeTagOf(node);
+    // 课堂签到/公告/直播等不是可自动执行的学习任务
+    if (tagText.split(/\s+/).some((tag) => NON_TASK_TAG_RE.test(tag))) {
+      return null;
+    }
     const typeText = tagText
       ? tagText
       : safeQueryAll(node, '[class*="type"], [class*="kind"]')
@@ -423,6 +429,12 @@ export function scanCatalogCards(
     let kind = taskKindFromText(`${title} ${typeText}`, href);
     // 考试区域（雨课堂 kaoshi / 标题含「考试」）不自动作答，按未适配处理
     if (kind === 'quiz' && EXAM_TEXT_RE.test(`${title} ${typeText}`)) kind = 'unknown';
+    // 过滤单元/章节标题容器：无类型标签、无状态、无链接，只是分组标题。
+    // 真实雨课堂 studentLog 目录里，单元标题也会命中 .content-box section；
+    // 不能用 typeText 判断，因为它可能来自泛化的 [class*="type"] 子节点。
+    if (kind === 'unknown' && status === 'unknown' && !href && !tagText) {
+      return null;
+    }
     const task: CatalogTask = {
       id: hashTaskId(platform, key),
       l1_idx: index,
@@ -445,5 +457,5 @@ export function scanCatalogCards(
       _directory_url: base,
     };
     return task;
-  });
+  }).filter((task): task is CatalogTask => Boolean(task));
 }

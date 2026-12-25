@@ -228,6 +228,24 @@ describe('登录态探测校准', () => {
     expect(state.accountLabel).toBe('已登录');
   });
 
+  it('yuketang detects login from user_profile/avatar when sessionid is HttpOnly', () => {
+    const { win, doc } = createWindow(
+      '<img alt="头像" src="https://cdn.example.com/avatar.png">',
+      'https://www.yuketang.cn/ai-workspace/lms-graph/29446289/exercise/76858702',
+    );
+    // 真实页面 document.cookie 里没有 sessionid（HttpOnly）
+    win.document.cookie = 'csrftoken=abc; university_id=42';
+    win.localStorage.setItem(
+      'user_profile',
+      JSON.stringify({ name: '刘斌', nickname: '超ss级的美味鲜虾脆饼' }),
+    );
+    win.localStorage.setItem('UserID', '123456');
+    win.localStorage.setItem('Auth', 'x'.repeat(36));
+    const state = yuketangPlatform.readLoginState(win, doc);
+    expect(state.loggedIn).toBe(true);
+    expect(state.accountLabel).toBe('刘斌');
+  });
+
   it('never uses credential storage or generic nav text as account label', () => {
     const { win, doc } = createWindow(
       '<div class="userName">个人中心</div>',
@@ -314,6 +332,27 @@ describe('页面类型校准', () => {
     expect(yuketangPlatform.pageKind(proTask.win, proTask.doc)).toBe('task');
   });
 
+  it('classifies the ai-workspace exercise iframe as a task page and reads the submitted quiz', async () => {
+    const { win, doc } = createWindow(
+      '<div class="nav-item-leaf-box">目录</div><iframe id="iframeExerciseId"></iframe>',
+      'https://www.yuketang.cn/ai-workspace/lms-graph/29446289/exercise/76858702?is_chapter=1&node_id=15478211',
+    );
+    const frame = doc.querySelector('iframe') as HTMLIFrameElement;
+    const frameDoc = frame.contentDocument!;
+    frameDoc.body.innerHTML = `
+      <div class="container-problem">
+        <div class="item-type">单选题</div>
+        <div class="problem-content">事件A与B相互独立的充分必要条件是( )。</div>
+        <label class="el-radio problem-options__radio option-item">A. P(AB)=P(A)P(B)</label>
+        <label class="el-radio problem-options__radio option-item">B. AB=∅</label>
+        <div class="problem-footer"><button class="rain-text-btn">已提交</button></div>
+      </div>`;
+    expect(yuketangPlatform.pageKind(win, doc)).toBe('task');
+    expect(yuketangPlatform.classifyPage(win, doc)).toBe('player_v2');
+    const result = await yuketangPlatform.solveCurrentPage!({ doc, win, task: null });
+    expect(result.outcome).toBe('already_done');
+  });
+
   it('classifies zhidao catalog, homework and exam pages', () => {
     const catalog = createWindow(
       '<div class="child-info hasvideo"><span class="child-name">1.1 视频</span></div>',
@@ -345,6 +384,12 @@ describe('目录扫描校准（真实结构 fixture）', () => {
   it('scans yuketang v2 logs-list entries by tag/status/title without anchors', async () => {
     const { win, doc } = createWindow(
       `<div class="logs-list">
+         <div class="content-box"><section><h2>第一章 线性代数</h2><div class="type">章节</div></section></div>
+         <div class="content-box"><section>
+           <h2>1.0 课堂签到</h2>
+           <div class="tag"><svg><use xlink:href="#icon-ketang"></use></svg></div>
+           <div class="statistics-box"><span class="aside">已签到</span></div>
+         </section></div>
          <div class="content-box"><section>
            <h2>1.1 视频：三次握手</h2>
            <div class="tag"><svg><use xlink:href="#icon-shipin"></use></svg><span>视频</span></div>

@@ -47,9 +47,10 @@ export const zhidaoPlatform = createLinkPlatform({
   // 目录/学习页关键字；「study」不单独入内，避免把 videoStudy 任务页误判成目录
   catalogPathRe:
     /(?:course|catalogue|catalog|chapter|learn|aidedteaching|onlineweb|onlinestuh5|ai-course-center|stuStudy|lessonList)/i,
-  // 任务/答题页关键字（hash 路由也要匹配：dohomework / doexamination 等）
+  // 任务/答题页关键字（hash 路由也要匹配：dohomework / doexamination 等）；
+  // 目录页 lessonList 不能被笼统的 lesson 命中，因此只保留明确任务路径。
   taskPathRe:
-    /(?:videoStudy|studyVideo|video|lesson|chapter|homework|exam|quiz|task|courseware|dohomework|doexamination|answer-homework|answer-exam|stuExamWeb)/i,
+    /(?:videoStudy|studyVideo|\/video(?:\/|$|\?)|\/lesson(?:\/|$|\?)|\/homework(?:\/|$|\?)|\/exam(?:\/|$|\?)|\/quiz(?:\/|$|\?)|\/task(?:\/|$|\?)|\/courseware(?:\/|$|\?)|dohomework|doexamination|answer-homework|answer-exam|stuExamWeb)/i,
 
   catalogSelectors: [
     // 智慧版共享课 / 翻转课 / 新形态 hike / 旧版共享课 / 2025 卡片式

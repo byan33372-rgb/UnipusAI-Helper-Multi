@@ -12,6 +12,7 @@ import { scanCatalogCards, type CardScanProfile } from './dom';
 import { isExamPage } from './examGuard';
 import { playMediaToEnd } from './media';
 import { solveQuizPage } from './quizSolver';
+import { resolveQuizDocument } from './quizParser';
 import { currentHref, pathOf, routeOf } from './url';
 import type { PageKind } from '../browser/playerDetect';
 import type { CatalogTask } from '../types/models';
@@ -35,6 +36,8 @@ export interface LinkPlatformConfig {
   cookieNames: readonly string[];
   storageKeys: readonly string[];
   userSelectors: readonly string[];
+  /** 无文本的登录信号（头像/用户菜单等）；任一可见即视为已登录。 */
+  loggedInSelectors?: readonly string[];
   loginPathRe: RegExp;
   catalogPathRe: RegExp;
   taskPathRe: RegExp;
@@ -86,12 +89,15 @@ function pageKindFrom(
   const route = routeOf(href) || path;
   if (config.loginPathRe.test(path) || hasVisiblePasswordForm(doc, win)) return 'login';
 
-  // 视频/音频媒体元素与明确答题容器最优先：学习页同时带目录树与播放器时按任务页处理。
-  if (hasVisibleMatch(doc, win, 'video, audio')) return 'task';
-  if (hasVisibleMatch(doc, win, STRONG_QUIZ_SELECTOR)) return 'task';
+  // 视频/音频媒体元素与明确答题容器最优先（含同源 iframe：雨课堂 exercise 在 iframe 里）。
+  const resolved = resolveQuizDocument(doc, win) ?? doc;
+  const resolvedWin = resolved?.defaultView ?? win;
+  if (hasVisibleMatch(resolved, resolvedWin, 'video, audio')) return 'task';
+  if (hasVisibleMatch(resolved, resolvedWin, STRONG_QUIZ_SELECTOR)) return 'task';
 
-  if (config.catalogPathRe.test(route)) return 'catalog';
+  // 明确的任务 URL 先于目录正则：ai-workspace/lms-graph 是目录，但 /exercise/ 是任务页。
   if (config.taskPathRe.test(route)) return 'task';
+  if (config.catalogPathRe.test(route)) return 'catalog';
 
   for (const selector of config.catalogSelectors) {
     let elements: Element[];
@@ -128,14 +134,20 @@ function classify(kind: PlatformPageKind): PageKind {
 
 function inferTaskKind(doc: Document | null, win: Window | null): CatalogTask['task_kind'] {
   if (!doc) return 'unknown';
-  if (hasVisibleMatch(doc, win, 'video, audio')) return 'video';
-  if (hasVisibleMatch(doc, win, STRONG_QUIZ_SELECTOR) || hasVisibleMatch(doc, win, WEAK_QUIZ_SELECTOR)) {
+  // 题目可能在同源 iframe 里（雨课堂 #iframeExerciseId），要先解析答题文档再判断题型。
+  const resolved = resolveQuizDocument(doc, win) ?? doc;
+  const resolvedWin = resolved?.defaultView ?? win;
+  if (hasVisibleMatch(resolved, resolvedWin, 'video, audio')) return 'video';
+  if (
+    hasVisibleMatch(resolved, resolvedWin, STRONG_QUIZ_SELECTOR) ||
+    hasVisibleMatch(resolved, resolvedWin, WEAK_QUIZ_SELECTOR)
+  ) {
     return 'quiz';
   }
   if (
     hasVisibleMatch(
-      doc,
-      win,
+      resolved,
+      resolvedWin,
       '[class*="ppt"], [class*="pdf"], [class*="document"], [class*="courseware"], [class*="kejian"]',
     )
   ) {
@@ -190,6 +202,7 @@ export function createLinkPlatform(config: LinkPlatformConfig): PlatformAdapter 
         cookieNames: config.cookieNames,
         storageKeys: config.storageKeys,
         userSelectors: config.userSelectors,
+        loggedInSelectors: config.loggedInSelectors,
         loginPathRe: config.loginPathRe,
       });
     },

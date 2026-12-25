@@ -15,12 +15,23 @@ export interface LoginProbeOptions {
   storageKeys?: readonly string[];
   /** 可见用户菜单/头像/昵称选择器；读到文本时作为展示名。 */
   userSelectors?: readonly string[];
+  /** 任一可见元素存在即视为已登录（头像/用户菜单等无文本信号）。 */
+  loggedInSelectors?: readonly string[];
   /** 显式登录页路径；命中时直接判未登录。 */
   loginPathRe?: RegExp;
 }
 
 const DEFAULT_LOGIN_PATH_RE = /\/(?:login|signin|sign-in|passport|sso|auth)(?:\/|$)/i;
-const ACCOUNT_FIELDS = ['userName', 'username', 'nickname', 'name', 'realName', 'account', 'mobile', 'displayName'];
+const ACCOUNT_FIELDS = [
+  'userName',
+  'username',
+  'name',
+  'realName',
+  'account',
+  'mobile',
+  'displayName',
+  'nickname',
+];
 /** 这些 storage key 只用于判断「有登录态」，绝不解析成展示名（值本身是凭据）。 */
 const CREDENTIAL_STORAGE_KEYS = new Set([
   'Authorization',
@@ -148,7 +159,15 @@ export function readPageLoginState(
   const storageHit = storageKeys.some((key) => storageValue(win, key).length > 0);
   const visibleAccount = readVisibleAccount(doc, options.userSelectors ?? [], win);
   const storedAccount = readAccountFromStorage(win, storageKeys);
-  const loggedIn = cookieHit || storageHit || Boolean(visibleAccount);
+  const loginSelectorHit = (options.loggedInSelectors ?? []).some((selector) => {
+    if (!doc) return false;
+    try {
+      return [...doc.querySelectorAll(selector)].some((element) => isReallyVisible(element, win));
+    } catch {
+      return false;
+    }
+  });
+  const loggedIn = cookieHit || storageHit || Boolean(visibleAccount) || loginSelectorHit;
   const accountLabel =
     visibleAccount || storedAccount || (loggedIn ? '已登录' : '未登录');
   return {

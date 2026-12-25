@@ -4,6 +4,20 @@
 
 ---
 
+## Userscript v1.0.0-rc.6（2026-12-26）
+
+雨课堂真实已登录页面校准（学习空间 / studentLog 目录）：
+
+- `[fix]` 登录态：雨课堂 `sessionid` 为 HttpOnly，`document.cookie` 读不到；新增 `user_profile` / `UserID` / `Auth` 存储信号与头像 `img[alt="头像"]` 可见信号，账号名优先取 `name`；真实页面已验证识别为已登录
+- `[fix]` 页面类型：题目可能位于同源 iframe（`#iframeExerciseId`），`pageKind` / `inferTaskKind` 先解析答题文档再判断；`ai-workspace/.../exercise/` 现在判任务页；知到目录 `lessonList` 不再被 `lesson` 误判任务页
+- `[fix]` 答题解析：同源 iframe 中的已提交题目可识别为 `already_done`（真实页面实测 `single_choice`，不重复作答/提交）
+- `[fix]` 目录扫描：过滤单元/章节标题与课堂签到/公告/直播等非任务项；真实 studentLog 目录从 20 项（含 2 个单元标题）收敛到 15 项有效任务
+- `[test]` 新增真实结构回归（HttpOnly 登录态、ai-workspace iframe 作业页）；全量 `npm run check` 868/868 通过（15 个测试文件）
+
+> 真实页面只验证了「已提交题目不重复作答」和目录/登录态识别；未完成题目的真实自动填写与提交仍需单独测试。
+
+---
+
 ## Userscript v1.0.0-rc.5（2026-12-26）
 
 代码层加固（无需真机登录即可离线验证）：
