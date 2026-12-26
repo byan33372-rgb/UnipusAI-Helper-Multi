@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UnipusAI-Helper (U校园 AI 版全功能助手)
 // @namespace    https://github.com/byan33372-rgb/UnipusAI-Helper-Multi
-// @version      1.0.0-rc.13
+// @version      1.0.0-rc.14
 // @description  U 校园 AI 版自动化学习助手（多平台适配：U校园/雨课堂/知到）：支持双代播放器(course-v2/v3)、官方答案接口、OpenAI 兼容大模型、全题型自动作答、虚拟麦克风口语注入、学习时长模式与悬浮工作台。
 // @author       byan33372-rgb
 // @copyright    YSJohnson contributors (AGPL-3.0); independent build maintained by byan33372-rgb
@@ -25796,7 +25796,7 @@ ${q.text}`;
   }
   function defaultVersion() {
     try {
-      return true ? "1.0.0-rc.13" : "1.0.0-rc.1";
+      return true ? "1.0.0-rc.14" : "1.0.0-rc.1";
     } catch {
       return "1.0.0-rc.1";
     }
@@ -26093,6 +26093,8 @@ ${q.text}`;
     _notifying = false;
     _abort = null;
     _heartbeatTimer = null;
+    /** 空闲会话同步定时器（心跳未跑时每 10s 从盘上同步）。 */
+    _idleSyncTimer = null;
     _relayTimer = null;
     _relayBusy = false;
     _retryNavigationPending = false;
@@ -26201,6 +26203,10 @@ ${q.text}`;
       this._session = options.session ?? new SessionStore({ now: sessionNow, autoLoad: true });
       if (!options.session) this._session.load();
       this._config.exclude_ungraded = this._session.state.excludeUngraded;
+      this._idleSyncTimer = setInterval(() => {
+        if (this._disposed || this._heartbeatTimer !== null) return;
+        this._syncSessionFromDisk();
+      }, 1e4);
       this._logger = options.logger ?? new Logger({
         config: this._config,
         debugMode: this._config.debug_mode,
@@ -28191,6 +28197,10 @@ ${q.text}`;
       this._flushPendingStudyTime();
       this._stopHeartbeat();
       this._stopRelay();
+      if (this._idleSyncTimer !== null) {
+        clearInterval(this._idleSyncTimer);
+        this._idleSyncTimer = null;
+      }
       setBackgroundGuardEventAllowance(this._win, true);
       if (this._session.mode === "quick" && !this._session.state.study) {
         this._session.stop();
@@ -31932,7 +31942,7 @@ ${q.text}`;
   --spring: cubic-bezier(.2, .85, .25, 1.12);
   position: fixed;
   letter-spacing: 0;
-  z-index: 2147483640;
+  z-index: 2147483647;
   top: 72px;
   left: 16px;
   font-family: -apple-system, BlinkMacSystemFont, "HarmonyOS Sans SC", "HarmonyOS Sans",
@@ -34688,15 +34698,21 @@ ${q.text}`;
       this._panel = null;
       this._mounted = false;
     }
-    /** 宿主被页面重渲摘掉后重新挂回 documentElement（工作台实例仍存活，无需重建）。 */
+    /** 宿主被页面重渲摘掉、或 Vue 把游离节点搬进带 transform/filter 的容器后拉回根层。 */
     _guardHost() {
       const host = this._host;
       const doc = this._doc;
-      if (!host || !doc || host.isConnected) return;
+      if (!host || !doc) return;
+      const root = doc.documentElement;
+      if (host.isConnected && host.parentElement === root) return;
+      const wasDetached = !host.isConnected;
       try {
-        doc.documentElement.appendChild(host);
+        root.appendChild(host);
         const logger = this._runner.logger;
-        logger?.log?.("工作台宿主被页面重渲移除，已自动重挂", "debug");
+        logger?.log?.(
+          wasDetached ? "工作台宿主被页面重渲移除，已自动重挂" : "工作台宿主被页面搬离根层，已拉回 documentElement",
+          "debug"
+        );
       } catch {
       }
     }
@@ -37459,7 +37475,7 @@ ${q.text}`;
   // src/index.ts
   var VERSION = (() => {
     try {
-      return true ? "1.0.0-rc.13" : "1.0.0-rc.1";
+      return true ? "1.0.0-rc.14" : "1.0.0-rc.1";
     } catch {
       return "1.0.0-rc.1";
     }
