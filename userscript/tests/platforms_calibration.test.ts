@@ -231,7 +231,7 @@ describe('登录态探测校准', () => {
   it('yuketang detects login from user_profile/avatar when sessionid is HttpOnly', () => {
     const { win, doc } = createWindow(
       '<img alt="头像" src="https://cdn.example.com/avatar.png">',
-      'https://www.yuketang.cn/ai-workspace/lms-graph/29446289/exercise/76858702',
+      'https://www.yuketang.cn/ai-workspace/lms-graph/11111111/exercise/22222222',
     );
     // 真实页面 document.cookie 里没有 sessionid（HttpOnly）
     win.document.cookie = 'csrftoken=abc; university_id=42';
@@ -335,7 +335,7 @@ describe('页面类型校准', () => {
   it('classifies the ai-workspace exercise iframe as a task page and reads the submitted quiz', async () => {
     const { win, doc } = createWindow(
       '<div class="nav-item-leaf-box">目录</div><iframe id="iframeExerciseId"></iframe>',
-      'https://www.yuketang.cn/ai-workspace/lms-graph/29446289/exercise/76858702?is_chapter=1&node_id=15478211',
+      'https://www.yuketang.cn/ai-workspace/lms-graph/11111111/exercise/22222222?is_chapter=1&node_id=33333333',
     );
     const frame = doc.querySelector('iframe') as HTMLIFrameElement;
     const frameDoc = frame.contentDocument!;
