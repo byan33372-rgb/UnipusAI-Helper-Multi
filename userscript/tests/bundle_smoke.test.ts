@@ -44,6 +44,8 @@ const REQUIRED_MATCH_HOSTS = [
   'yuketang.cn',
   'zhihuishu.com',
   'chaoxing.com',
+  // 知到 AI 教学中心 / 智能体课程：跨界面跳转时脚本随页面重注入
+  'polymas.com',
 ];
 
 const REQUIRED_GRANTS = [

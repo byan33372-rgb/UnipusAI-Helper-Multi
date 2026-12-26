@@ -4,6 +4,16 @@
 
 ---
 
+## Userscript v1.0.0-rc.12（2026-12-26）
+
+跨界面跳转的工作台存活补全：
+
+- `[fix]` `@match` 增加 `polymas.com` / `*.polymas.com`：智慧树 AI 教学中心（hike-teaching-center.polymas.com）与智能体课程（coursehub.polymas.com）此前不在注入范围，从课程页跳转到这些界面时脚本不会重注入、工作台随之消失；现在全平台域名跳转均由脚本管理器自动重注入恢复
+- `[test]` `bundle_smoke` 的 `REQUIRED_MATCH_HOSTS` 增加 polymas.com；全量 `npm run check` 889/889 通过（18 个测试文件）
+- `[chore]` 工作台存活机制汇总：documentElement 层宿主 + Shadow DOM 隔离 + 断开守护 2.5s 重挂（SPA 重渲）+ 脚本管理器随页面加载自动重注入 + GM 会话/布局/账号恢复；配合 @match 全覆盖后，跨平台界面跳转不再丢工作台
+
+---
+
 ## Userscript v1.0.0-rc.11（2026-12-26）
 
 多视频批量连播真机测试修复（智慧树 AI 课程）：
