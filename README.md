@@ -13,7 +13,7 @@
 > 提交历史已重置为独立根提交；上游仅作来源与许可溯源，不向上游提交 PR。
 
 <p align="center">
-  <a href="https://github.com/byan33372-rgb/UnipusAI-Helper-Multi/releases"><img alt="Userscript" src="https://img.shields.io/badge/userscript-v1.0.0--rc.6-007AFF"></a>
+  <a href="https://github.com/byan33372-rgb/UnipusAI-Helper-Multi/releases"><img alt="Userscript" src="https://img.shields.io/badge/userscript-v1.0.0--rc.7-007AFF"></a>
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-AGPLv3-blue.svg"></a>
   <img alt="Release 下载量" src="https://img.shields.io/github/downloads/byan33372-rgb/UnipusAI-Helper-Multi/total?label=Release%20%E4%B8%8B%E8%BD%BD%E9%87%8F&color=brightgreen">
   <img alt="jsDelivr 加载量" src="https://img.shields.io/jsdelivr/gh/hy/byan33372-rgb/UnipusAI-Helper-Multi?label=jsDelivr%20%E5%8A%A0%E8%BD%BD%E9%87%8F&color=blue">
@@ -169,18 +169,19 @@ Edge / Chrome 首次使用需打开 `edge://extensions/`（或 `chrome://extensi
 
 ## 多平台适配（实验）
 
-除 U 校园外，userscript 内置了雨课堂（`*.yuketang.cn` / `*.yuketang.com`）与知到/智慧树（`*.zhihuishu.com`）的基础适配层：
+除 U 校园外，userscript 内置了雨课堂（`*.yuketang.cn` / `*.yuketang.com`）、知到/智慧树（`*.zhihuishu.com`）与学习通/超星（`*.chaoxing.com`）的适配层：
 
 - **页面识别**：区分登录页 / 课程目录页 / 任务页，接入现有工作台与批量接力流程；
 - **多登录态与多账号记录**：每个平台独立检测登录态并保存多条账号元数据（只存平台、稳定账号 id、`loggedIn / accountLabel / updatedAt`，不存 token/cookie 值），标题旁平台微标签中绿=已登录、琥珀=未登录，油猴菜单可切换「活动账号」；切换仅作用于本地记录，不修改平台 cookie，真实账号切换仍需在浏览器重新登录；
 - **目录扫描**：按平台真实结构校准的可点击卡片扫描（无 `<a href>` 的 SPA 目录项、完成图标、数字/百分比进度与题型标签），支持雨课堂 v2 / pro lms / ai-workspace 与知到智慧版、翻转课、旧版、卡片式等页面；
 - **任务执行**：可打开带链接或无链接的任务卡片；标准 HTML5 `<video>` / `<audio>` 自动播放等待结束；学习时长模式可用；
 - **自动答题 MVP**：在已配置大模型的前提下，支持雨课堂/知到的单选、多选、判断、填空题（含知到课中弹题分页、作业页与雨课堂练习 iframe），回填并校验后点击提交；简答/问答/听力/编程等未适配题型、文档/课件、考试区域与未配置 AI 时明确标记跳过或报错，不会伪造完成。
+- **学习通只读适配**（rc.7）：识别 `chaoxing.com` 登录/课程/练习页；课程章节位于 `#frame_content-zj` iframe，新增 postMessage 桥读取章节列表（真实页面实测 65 项任务）；练习页递归读取同源 iframe 中的 `.TiMu` 题目，统计单选/多选/判断题量，已提交页面返回 `already_done`、不重复作答。**学习通暂不支持自动作答/提交**。
 
 > [!NOTE]
-> 两个新平台的目录与答题页选择器已按公开参考项目的真实 DOM 结构与离线 fixture 校准，
-> 但尚未在已登录的真实课程页面上逐项联调；平台改版后主要调整
-> `userscript/src/platforms/yuketang.ts` 与 `zhidao.ts` 的配置即可，无需改扫描引擎。
+> 雨课堂/知到/学习通的目录与答题页选择器已按公开参考项目与真实已登录页面校准；学习通已完成
+> 课程章节与练习读取的真实验证。平台改版后主要调整
+> `userscript/src/platforms/yuketang.ts`、`zhidao.ts`、`chaoxing.ts` 的配置即可。
 
 ---
 

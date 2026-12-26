@@ -40,9 +40,10 @@ const REQUIRED_MATCH_HOSTS = [
   'ucontent.unipus.cn',
   'uai.unipus.cn',
   'ipub.unipus.cn',
-  // 多平台适配：雨课堂 / 知到
+  // 多平台适配：雨课堂 / 知到 / 学习通
   'yuketang.cn',
   'zhihuishu.com',
+  'chaoxing.com',
 ];
 
 const REQUIRED_GRANTS = [

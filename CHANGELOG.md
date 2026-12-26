@@ -4,6 +4,20 @@
 
 ---
 
+## Userscript v1.0.0-rc.7（2026-12-26）
+
+新增学习通（chaoxing）只读适配层：
+
+- `[feat]` 新增 `platforms/chaoxing.ts`：域名 `chaoxing.com` / `chaoxing.net`；登录态识别（`_uid` / `UID` / `fid` / `uf` / `cx_p_token` / `xxtenc` cookie + 用户信息 DOM）；页面识别（登录 / 课程目录 / 任务 / 练习）
+- `[feat]` 课程章节扫描：课程目录位于 `#frame_content-zj` iframe，新增 postMessage 桥（顶层发扫描/打开请求，iframe 工作器读取章节并回传）；真实页面实测扫描 65 项任务
+- `[feat]` 练习只读：递归读取嵌套同源 iframe 中的 `.TiMu` 题目，统计单选/多选/判断题量；已提交页面返回 `already_done`，不重复作答；未提交返回 `skipped_unsupported`，不自动作答/提交；真实页面实测 29 题（10 单选 / 12 多选 / 7 判断）
+- `[chore]` `@match` 增加 `chaoxing.com` / `*.chaoxing.com` / `*.chaoxing.net`；平台注册表、登录态存储与测试同步
+- `[test]` 新增 `platforms_chaoxing.test.ts`（7 项）；全量 `npm run check` 875/875 通过（16 个测试文件）
+
+> 学习通当前仅支持读取（章节 / 题目 / 答案 / 完成状态），不支持自动作答或提交。
+
+---
+
 ## Userscript v1.0.0-rc.6（2026-12-26）
 
 雨课堂真实已登录页面校准（学习空间 / studentLog 目录）：

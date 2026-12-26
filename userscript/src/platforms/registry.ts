@@ -1,6 +1,7 @@
 /** 平台注册表：按域名后缀选择适配器。 */
 
 import { hostOf } from './url';
+import { chaoxingPlatform } from './chaoxing';
 import { unipusPlatform } from './unipus';
 import { yuketangPlatform } from './yuketang';
 import { zhidaoPlatform } from './zhidao';
@@ -10,6 +11,7 @@ export const PLATFORM_ADAPTERS: readonly PlatformAdapter[] = [
   unipusPlatform,
   yuketangPlatform,
   zhidaoPlatform,
+  chaoxingPlatform,
 ];
 
 export function getPlatform(platformId: PlatformId): PlatformAdapter | null {

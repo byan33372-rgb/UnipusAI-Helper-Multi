@@ -21,6 +21,7 @@ import type { IframeWorkerHandle } from './engine/runner';
 import { installRouteWatcher } from './engine/routeWatcher';
 import { rememberPlatformLogin } from './platforms/loginStore';
 import { detectPlatformFromWindow } from './platforms/registry';
+import { installChaoxingIframeWorker } from './platforms/chaoxing';
 import { WorkbenchUI } from './ui/workbench';
 import type { LogEntry } from './types/models';
 
@@ -104,6 +105,11 @@ function init(): void {
   }
 
   if (!isTop) {
+    // 学习通课程目录 iframe：对顶层 JS 不可访问，注入工作器通过 postMessage 回传章节列表。
+    if (runtimePlatform?.id === 'chaoxing') {
+      installChaoxingIframeWorker(win, doc);
+      return;
+    }
     // 非 U 校园平台不做 iframe 执行器：雨课堂/知到的内容页由顶层 runner 直接处理。
     if (!runtimePlatform) {
       const worker = attachIframeWorker(win, doc, { config });

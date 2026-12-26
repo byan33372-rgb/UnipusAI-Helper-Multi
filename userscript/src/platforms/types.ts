@@ -15,7 +15,7 @@ import type { PageKind } from '../browser/playerDetect';
 import type { Logger } from '../core/logger';
 import type { CatalogTask, TaskOutcome, UserConfig } from '../types/models';
 
-export type PlatformId = 'unipus' | 'yuketang' | 'zhidao';
+export type PlatformId = 'unipus' | 'yuketang' | 'zhidao' | 'chaoxing';
 
 /** 平台内部页面类型；`classifyPage` 会把它折叠成现有 `PageKind`。 */
 export type PlatformPageKind = 'login' | 'catalog' | 'task' | 'other';

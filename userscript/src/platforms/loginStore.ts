@@ -29,7 +29,7 @@ export interface StoredPlatformLogins {
   active: Partial<Record<PlatformId, string>>;
 }
 
-const PLATFORM_IDS: readonly PlatformId[] = ['unipus', 'yuketang', 'zhidao'];
+const PLATFORM_IDS: readonly PlatformId[] = ['unipus', 'yuketang', 'zhidao', 'chaoxing'];
 const MAX_LABEL_LENGTH = 80;
 const MAX_ACCOUNT_ID_LENGTH = 64;
 /** 通用占位文案：不携带可区分身份，统一落到每平台一个默认账号 id。 */
