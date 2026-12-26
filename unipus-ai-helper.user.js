@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UnipusAI-Helper (U校园 AI 版全功能助手)
 // @namespace    https://github.com/byan33372-rgb/UnipusAI-Helper-Multi
-// @version      1.0.0-rc.6
+// @version      1.0.0-rc.7
 // @description  U 校园 AI 版自动化学习助手（多平台适配：U校园/雨课堂/知到）：支持双代播放器(course-v2/v3)、官方答案接口、OpenAI 兼容大模型、全题型自动作答、虚拟麦克风口语注入、学习时长模式与悬浮工作台。
 // @author       byan33372-rgb
 // @copyright    YSJohnson contributors (AGPL-3.0); independent build maintained by byan33372-rgb
@@ -21,6 +21,9 @@
 // @match        https://*.yuketang.com/*
 // @match        https://zhihuishu.com/*
 // @match        https://*.zhihuishu.com/*
+// @match        https://chaoxing.com/*
+// @match        https://*.chaoxing.com/*
+// @match        https://*.chaoxing.net/*
 // @run-at       document-start
 // @grant        GM_xmlhttpRequest
 // @grant        GM_getValue
@@ -6758,12 +6761,12 @@ ${directions ?? ""}`;
         ""
       ];
     }
-    buildSpeakingScript(question, directions = "", targetSeconds = 90, classify2 = false) {
+    buildSpeakingScript(question, directions = "", targetSeconds = 90, classify3 = false) {
       const seconds = Number(targetSeconds) || 90;
       const wordsLow = Math.max(1, Math.trunc(seconds * 2.1));
       const wordsHigh = Math.max(wordsLow + 1, Math.trunc(seconds * 2.6));
       const lines = [
-        classify2 ? "【口语意图判断】依据指令和题干区分朗读与自主回答。有音频不代表要求跟读。" : "【口语录音题】请直接用英文回答，不要复读题目。",
+        classify3 ? "【口语意图判断】依据指令和题干区分朗读与自主回答。有音频不代表要求跟读。" : "【口语录音题】请直接用英文回答，不要复读题目。",
         `【题目要求】${String(question.text ?? "").trim().slice(0, 900)}`
       ];
       const cleanDirections = String(directions ?? "").trim();
@@ -6776,7 +6779,7 @@ ${directions ?? ""}`;
       }
       lines.push(
         "【输出要求】",
-        classify2 ? '1. 只输出 JSON。跟读或朗读：{"mode":"read"}；自主回答、描述或复述：{"mode":"answer","script":"可直接朗读的英文回答，不复读题目"}；无法确定：{"mode":"unknown"}。' : "1. 只输出可以直接朗读的英文正文；不要标题、不要 markdown、不要括号说明、不要中文。",
+        classify3 ? '1. 只输出 JSON。跟读或朗读：{"mode":"read"}；自主回答、描述或复述：{"mode":"answer","script":"可直接朗读的英文回答，不复读题目"}；无法确定：{"mode":"unknown"}。' : "1. 只输出可以直接朗读的英文正文；不要标题、不要 markdown、不要括号说明、不要中文。",
         `2. 回答稿目标 ${seconds} 秒，长度约 ${wordsLow}-${wordsHigh} 词，句子短、口语化，适合朗读。`,
         "3. 紧扣题目要求组织内容，并结合相关材料给出具体回答。"
       );
@@ -16614,7 +16617,7 @@ host:${host}
       }
     );
   }
-  async function speakingScript(question, item, deps, limit, classify2, score) {
+  async function speakingScript(question, item, deps, limit, classify3, score) {
     const ai = deps.aiClient;
     if (!ai?.ask || ai.enabled === false || deps.signal?.aborted) return null;
     const text = itemText(item, question) || item.prompt || question.text;
@@ -16623,11 +16626,11 @@ host:${host}
       { ...question, text },
       question.directions,
       scriptTarget(limit, deps.targetSeconds),
-      classify2
+      classify3
     );
     if (item.context && item.context !== text) prompt += `
 【上下文】${item.context.slice(0, 800)}`;
-    if (classify2) prompt += `
+    if (classify3) prompt += `
 【题目音频】${item.url ? "有" : "未发现"}`;
     if (score !== void 0) prompt += `
 上次录音得 ${score} 分。以题目要求为准，检查是否误读题干，回答时给出具体理由或例子。`;
@@ -16645,7 +16648,7 @@ host:${host}
     }
     try {
       const answer = await ai.ask(prompt, { screenshot });
-      if (classify2) return parseSpeakingDecision(answer ?? "", text);
+      if (classify3) return parseSpeakingDecision(answer ?? "", text);
       const script = answerScript(answer ?? "", text);
       return script ? { mode: "answer", script } : null;
     } catch {
@@ -23283,16 +23286,16 @@ ${q.text}`;
                 continue;
               }
               if (this._stop(signal)) return { outcome: "error", reason: "已停止" };
-              const classify2 = question.speaking_intent === "unknown";
+              const classify3 = question.speaking_intent === "unknown";
               const limit = recordingLimit(question.element ?? group.element, "") ?? recordingLimit(group.element, direction);
-              let prompt = group.type === "oral_sentence_scoop_group" ? this._buildOralScoopPrompt(question, direction) : this.promptBuilder.buildSpeakingScript(question, direction, scriptTarget(limit, 90), classify2);
-              if (classify2) prompt += `
+              let prompt = group.type === "oral_sentence_scoop_group" ? this._buildOralScoopPrompt(question, direction) : this.promptBuilder.buildSpeakingScript(question, direction, scriptTarget(limit, 90), classify3);
+              if (classify3) prompt += `
 【题目音频】${question.sample_audio?.length ? "有" : "未发现"}`;
               let script = await this.aiClient?.ask(this._withRetryHint(prompt, retryHint), {
                 stopRequested: () => this._stop(signal),
                 screenshot: question.screenshot
               });
-              if (classify2) {
+              if (classify3) {
                 const decision = parseSpeakingDecision(script ?? "", question.text);
                 if (!decision) return { outcome: "error", reason: "无法确认录音意图", rejected: sawRejected };
                 question.speaking_intent = decision.mode;
@@ -24318,7 +24321,7 @@ ${q.text}`;
   var PLATFORM_LOGINS_KEY = "unipus.platform-logins.v1";
   var PLATFORM_LOGIN_STORE_VERSION = 2;
   var MAX_PLATFORM_ACCOUNTS = 8;
-  var PLATFORM_IDS = ["unipus", "yuketang", "zhidao"];
+  var PLATFORM_IDS = ["unipus", "yuketang", "zhidao", "chaoxing"];
   var MAX_LABEL_LENGTH = 80;
   var MAX_ACCOUNT_ID_LENGTH = 64;
   var GENERIC_ACCOUNT_LABELS = /* @__PURE__ */ new Set(["", "已登录", "未登录", "未记录", "登录态未知"]);
@@ -25440,7 +25443,7 @@ ${q.text}`;
   }
   function defaultVersion() {
     try {
-      return true ? "1.0.0-rc.6" : "1.0.0-rc.1";
+      return true ? "1.0.0-rc.7" : "1.0.0-rc.1";
     } catch {
       return "1.0.0-rc.1";
     }
@@ -28970,193 +28973,6 @@ ${q.text}`;
     }
   }
 
-  // src/platforms/unipus.ts
-  function pageKindOf(kind) {
-    if (kind === "sso") return "login";
-    if (kind === "ucloud_directory") return "catalog";
-    if (kind === "player_v2" || kind === "player_v3_shell" || kind === "player_v3_frame" || kind === "player_v3_quiz_frame") {
-      return "task";
-    }
-    return "other";
-  }
-  var unipusPlatform = {
-    id: "unipus",
-    displayName: "U校园",
-    hosts: ["unipus.cn"],
-    capabilities: {
-      scan: true,
-      study: true,
-      solve: true,
-      loginState: true,
-      supportedTaskKinds: ["video", "document", "quiz", "homework", "unknown"]
-    },
-    classifyPage(win, doc) {
-      return classifyPage(currentHref4(win), doc);
-    },
-    pageKind(win, doc) {
-      return pageKindOf(classifyPage(currentHref4(win), doc));
-    },
-    readLoginState(win) {
-      const token = readLiveToken(win);
-      return {
-        loggedIn: Boolean(token),
-        accountLabel: token ? "U校园账号" : "未登录",
-        source: "live",
-        updatedAt: Date.now()
-      };
-    },
-    catalogUrl(win, doc) {
-      return classifyPage(currentHref4(win), doc) === "ucloud_directory" ? currentHref4(win) : "";
-    },
-    async scanTasks(options) {
-      return scanTasks({
-        currentUnitOnly: options.currentUnitOnly,
-        doc: options.doc,
-        win: options.win,
-        signal: options.signal,
-        logger: options.logger
-      });
-    },
-    async openTask(task, context) {
-      return openCatalogTask(task, {
-        doc: context.doc,
-        win: context.win,
-        signal: context.signal,
-        logger: context.logger
-      });
-    }
-  };
-
-  // src/platforms/login.ts
-  var DEFAULT_LOGIN_PATH_RE = /\/(?:login|signin|sign-in|passport|sso|auth)(?:\/|$)/i;
-  var ACCOUNT_FIELDS = [
-    "userName",
-    "username",
-    "name",
-    "realName",
-    "account",
-    "mobile",
-    "displayName",
-    "nickname"
-  ];
-  var CREDENTIAL_STORAGE_KEYS = /* @__PURE__ */ new Set([
-    "Authorization",
-    "authorization",
-    "token",
-    "access_token",
-    "accessToken",
-    "refresh_token",
-    "refreshToken",
-    "id_token"
-  ]);
-  var TOKEN_LIKE_RE = /^(?:Bearer\s+)?[A-Za-z0-9._~+/=-]{40,}$/i;
-  var JWT_LIKE_RE = /^eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
-  var GENERIC_ACCOUNT_TEXT_RE = /^(?:登录|注册|退出登录|退出|首页|设置|个人中心|我的|帮助|客服|下载|APP|返回|上一页|下一页|更多|全部课程|消息|通知)$/i;
-  function looksLikeCredential(value) {
-    const text = value.trim();
-    return !text || TOKEN_LIKE_RE.test(text) || JWT_LIKE_RE.test(text);
-  }
-  function usableAccountLabel(value) {
-    const text = String(value ?? "").replace(/\s+/g, " ").trim();
-    if (text.length < 1 || text.length > 40) return "";
-    if (looksLikeCredential(text) || GENERIC_ACCOUNT_TEXT_RE.test(text)) return "";
-    return text;
-  }
-  function cookieNames(win) {
-    try {
-      return String(win?.document?.cookie ?? "").split(";").map((part) => part.split("=")[0]?.trim() ?? "").filter(Boolean);
-    } catch {
-      return [];
-    }
-  }
-  function storageValue(win, key) {
-    try {
-      return String(win?.localStorage?.getItem(key) ?? "");
-    } catch {
-      return "";
-    }
-  }
-  function readAccountFromStorage(win, keys) {
-    for (const key of keys) {
-      if (CREDENTIAL_STORAGE_KEYS.has(key)) continue;
-      const raw = storageValue(win, key);
-      if (!raw || raw.length > 2e4) continue;
-      try {
-        const parsed = JSON.parse(raw);
-        if (parsed && typeof parsed === "object") {
-          const record = parsed;
-          const nested = record.userInfo && typeof record.userInfo === "object" ? record.userInfo : record;
-          for (const field of ACCOUNT_FIELDS) {
-            const value = nested[field];
-            const label = usableAccountLabel(typeof value === "string" ? value : "");
-            if (label) return label;
-          }
-        }
-      } catch {
-      }
-    }
-    return "";
-  }
-  function readVisibleAccount(doc, selectors, win) {
-    if (!doc) return "";
-    for (const selector of selectors) {
-      let elements;
-      try {
-        elements = [...doc.querySelectorAll(selector)];
-      } catch {
-        continue;
-      }
-      for (const element of elements) {
-        if (!isReallyVisible(element, win)) continue;
-        const label = usableAccountLabel(element.innerText ?? element.textContent ?? "");
-        if (label) return label;
-      }
-    }
-    return "";
-  }
-  function hasVisiblePasswordForm(doc, win) {
-    if (!doc) return false;
-    for (const input of doc.querySelectorAll('input[type="password"]')) {
-      if (isReallyVisible(input, win)) return true;
-    }
-    return false;
-  }
-  function readPageLoginState(win, doc, options = {}) {
-    const now = Date.now();
-    const loginPathRe = options.loginPathRe ?? DEFAULT_LOGIN_PATH_RE;
-    let path = "";
-    try {
-      path = String(win?.location?.pathname ?? "");
-    } catch {
-      path = "";
-    }
-    if (loginPathRe.test(path) || hasVisiblePasswordForm(doc, win)) {
-      return { loggedIn: false, accountLabel: "未登录", source: "live", updatedAt: now };
-    }
-    const presentCookies = new Set(cookieNames(win));
-    const cookieHit = (options.cookieNames ?? []).some((name) => presentCookies.has(name));
-    const storageKeys = options.storageKeys ?? [];
-    const storageHit = storageKeys.some((key) => storageValue(win, key).length > 0);
-    const visibleAccount = readVisibleAccount(doc, options.userSelectors ?? [], win);
-    const storedAccount = readAccountFromStorage(win, storageKeys);
-    const loginSelectorHit = (options.loggedInSelectors ?? []).some((selector) => {
-      if (!doc) return false;
-      try {
-        return [...doc.querySelectorAll(selector)].some((element) => isReallyVisible(element, win));
-      } catch {
-        return false;
-      }
-    });
-    const loggedIn = cookieHit || storageHit || Boolean(visibleAccount) || loginSelectorHit;
-    const accountLabel = visibleAccount || storedAccount || (loggedIn ? "已登录" : "未登录");
-    return {
-      loggedIn,
-      accountLabel,
-      source: "live",
-      updatedAt: now
-    };
-  }
-
   // src/platforms/dom.ts
   var STATUS_TEXT_PATTERNS = [
     // 「未完成」包含「完成」，必须先于 done 判 todo；「未读/未发言」同理
@@ -29488,6 +29304,518 @@ ${q.text}`;
       return task;
     }).filter((task) => Boolean(task));
   }
+
+  // src/platforms/login.ts
+  var DEFAULT_LOGIN_PATH_RE = /\/(?:login|signin|sign-in|passport|sso|auth)(?:\/|$)/i;
+  var ACCOUNT_FIELDS = [
+    "userName",
+    "username",
+    "name",
+    "realName",
+    "account",
+    "mobile",
+    "displayName",
+    "nickname"
+  ];
+  var CREDENTIAL_STORAGE_KEYS = /* @__PURE__ */ new Set([
+    "Authorization",
+    "authorization",
+    "token",
+    "access_token",
+    "accessToken",
+    "refresh_token",
+    "refreshToken",
+    "id_token"
+  ]);
+  var TOKEN_LIKE_RE = /^(?:Bearer\s+)?[A-Za-z0-9._~+/=-]{40,}$/i;
+  var JWT_LIKE_RE = /^eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
+  var GENERIC_ACCOUNT_TEXT_RE = /^(?:登录|注册|退出登录|退出|首页|设置|个人中心|我的|帮助|客服|下载|APP|返回|上一页|下一页|更多|全部课程|消息|通知)$/i;
+  function looksLikeCredential(value) {
+    const text = value.trim();
+    return !text || TOKEN_LIKE_RE.test(text) || JWT_LIKE_RE.test(text);
+  }
+  function usableAccountLabel(value) {
+    const text = String(value ?? "").replace(/\s+/g, " ").trim();
+    if (text.length < 1 || text.length > 40) return "";
+    if (looksLikeCredential(text) || GENERIC_ACCOUNT_TEXT_RE.test(text)) return "";
+    return text;
+  }
+  function cookieNames(win) {
+    try {
+      return String(win?.document?.cookie ?? "").split(";").map((part) => part.split("=")[0]?.trim() ?? "").filter(Boolean);
+    } catch {
+      return [];
+    }
+  }
+  function storageValue(win, key) {
+    try {
+      return String(win?.localStorage?.getItem(key) ?? "");
+    } catch {
+      return "";
+    }
+  }
+  function readAccountFromStorage(win, keys) {
+    for (const key of keys) {
+      if (CREDENTIAL_STORAGE_KEYS.has(key)) continue;
+      const raw = storageValue(win, key);
+      if (!raw || raw.length > 2e4) continue;
+      try {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === "object") {
+          const record = parsed;
+          const nested = record.userInfo && typeof record.userInfo === "object" ? record.userInfo : record;
+          for (const field of ACCOUNT_FIELDS) {
+            const value = nested[field];
+            const label = usableAccountLabel(typeof value === "string" ? value : "");
+            if (label) return label;
+          }
+        }
+      } catch {
+      }
+    }
+    return "";
+  }
+  function readVisibleAccount(doc, selectors, win) {
+    if (!doc) return "";
+    for (const selector of selectors) {
+      let elements;
+      try {
+        elements = [...doc.querySelectorAll(selector)];
+      } catch {
+        continue;
+      }
+      for (const element of elements) {
+        if (!isReallyVisible(element, win)) continue;
+        const label = usableAccountLabel(element.innerText ?? element.textContent ?? "");
+        if (label) return label;
+      }
+    }
+    return "";
+  }
+  function hasVisiblePasswordForm(doc, win) {
+    if (!doc) return false;
+    for (const input of doc.querySelectorAll('input[type="password"]')) {
+      if (isReallyVisible(input, win)) return true;
+    }
+    return false;
+  }
+  function readPageLoginState(win, doc, options = {}) {
+    const now = Date.now();
+    const loginPathRe = options.loginPathRe ?? DEFAULT_LOGIN_PATH_RE;
+    let path = "";
+    try {
+      path = String(win?.location?.pathname ?? "");
+    } catch {
+      path = "";
+    }
+    if (loginPathRe.test(path) || hasVisiblePasswordForm(doc, win)) {
+      return { loggedIn: false, accountLabel: "未登录", source: "live", updatedAt: now };
+    }
+    const presentCookies = new Set(cookieNames(win));
+    const cookieHit = (options.cookieNames ?? []).some((name) => presentCookies.has(name));
+    const storageKeys = options.storageKeys ?? [];
+    const storageHit = storageKeys.some((key) => storageValue(win, key).length > 0);
+    const visibleAccount = readVisibleAccount(doc, options.userSelectors ?? [], win);
+    const storedAccount = readAccountFromStorage(win, storageKeys);
+    const loginSelectorHit = (options.loggedInSelectors ?? []).some((selector) => {
+      if (!doc) return false;
+      try {
+        return [...doc.querySelectorAll(selector)].some((element) => isReallyVisible(element, win));
+      } catch {
+        return false;
+      }
+    });
+    const loggedIn = cookieHit || storageHit || Boolean(visibleAccount) || loginSelectorHit;
+    const accountLabel = visibleAccount || storedAccount || (loggedIn ? "已登录" : "未登录");
+    return {
+      loggedIn,
+      accountLabel,
+      source: "live",
+      updatedAt: now
+    };
+  }
+
+  // src/platforms/chaoxing.ts
+  var LOGIN_PATH_RE = /\/login(?:\/|$)|passport2\.chaoxing\.com/i;
+  var TASK_PATH_RE = /\/mycourse\/studentstudy|\/mooc-ans\/work\/|\/work\/|\/exam(?:\/|$)|\/knowledge\//i;
+  var CATALOG_PATH_RE = /\/space\/index|\/mycourse\/stu|\/mycourse\/studentcourse|\/course\//i;
+  var BRIDGE_SOURCE = "unipus-chaoxing";
+  var BRIDGE_TIMEOUT_MS = 1600;
+  function collectReadableDocuments(root) {
+    const result = [];
+    const seen = /* @__PURE__ */ new Set();
+    const walk = (doc, depth) => {
+      if (!doc || seen.has(doc) || depth > 4) return;
+      seen.add(doc);
+      result.push(doc);
+      for (const frame of doc.querySelectorAll("iframe")) {
+        let child = null;
+        try {
+          child = frame.contentDocument;
+        } catch {
+          child = null;
+        }
+        if (child?.body) walk(child, depth + 1);
+      }
+    };
+    walk(root, 0);
+    return result;
+  }
+  function pageKindFrom(win, doc) {
+    if (!doc && !win) return "other";
+    const href = currentHref4(win);
+    const path = pathOf(href);
+    const route = routeOf(href) || path;
+    if (LOGIN_PATH_RE.test(href) || hasVisiblePasswordForm(doc, win)) return "login";
+    if (TASK_PATH_RE.test(route)) return "task";
+    if (CATALOG_PATH_RE.test(route)) return "catalog";
+    const docs = collectReadableDocuments(doc);
+    if (docs.some((item) => item.querySelector(".TiMu, .Zy_TItle"))) return "task";
+    return "other";
+  }
+  function classify(kind) {
+    if (kind === "login") return "sso";
+    if (kind === "catalog") return "ucloud_directory";
+    if (kind === "task") return "player_v2";
+    return "other";
+  }
+  function catalogTitleOf(node) {
+    const anchor = node.querySelector("a.clicktitle") ?? node.querySelector(".catalog_name") ?? node;
+    return compactText3(anchor).replace(/^\s*\d+(?:\.\d+)*\s*[、.．]?\s*/, "").trim();
+  }
+  function taskKindOf(title) {
+    if (/(?:练习|作业|测验|考试|试题)/.test(title)) return "quiz";
+    if (/(?:视频|微课|录播)/.test(title)) return "video";
+    if (/(?:课件|文档|资料|阅读)/.test(title)) return "document";
+    return "unknown";
+  }
+  function findCatalogFrame(doc) {
+    if (!doc) return null;
+    try {
+      return doc.querySelector(
+        'iframe#frame_content-zj, iframe[src*="studentcourse"]'
+      );
+    } catch {
+      return null;
+    }
+  }
+  function scanChaoxingCatalog(doc, win) {
+    if (!doc) return [];
+    const tasks = [];
+    const seen = /* @__PURE__ */ new Set();
+    for (const node of doc.querySelectorAll(".catalog_title, .chapter_item")) {
+      if (!isReallyVisible(node, win ?? doc.defaultView ?? null)) continue;
+      const title = catalogTitleOf(node);
+      if (!title || seen.has(title)) continue;
+      const statusText = compactText3(node.querySelector(".catalog_state, .catalog_task"));
+      const { status } = statusFromText(statusText);
+      const kind = taskKindOf(title);
+      if (kind === "unknown" && status === "unknown") continue;
+      seen.add(title);
+      tasks.push({
+        id: hashTaskId("chaoxing", `title:${title}`),
+        l1_idx: tasks.length,
+        l2_idx: 0,
+        l1_title: title,
+        l2_title: "",
+        display: title,
+        is_l2: false,
+        is_compulsory: true,
+        section: "",
+        status,
+        status_text: statusText,
+        is_scored: null,
+        url: "",
+        task_kind: kind,
+        platform: "chaoxing",
+        _element: node,
+        _directory_url: currentHref4(win)
+      });
+    }
+    return tasks;
+  }
+  function clickChaoxingCatalogTask(doc, win, title) {
+    if (!doc) return false;
+    for (const node of doc.querySelectorAll(".catalog_title, .chapter_item")) {
+      if (catalogTitleOf(node) !== title) continue;
+      safeClick(node.querySelector("a.clicktitle") ?? node, win);
+      return true;
+    }
+    return false;
+  }
+  function serializeChaoxingTasks(tasks) {
+    return tasks.map((task) => ({
+      id: String(task.id ?? ""),
+      title: task.l1_title,
+      status: task.status,
+      kind: task.task_kind ?? "unknown",
+      url: task.url ?? ""
+    }));
+  }
+  function payloadToTask(payload, index, win) {
+    return {
+      id: payload.id || hashTaskId("chaoxing", `title:${payload.title}`),
+      l1_idx: index,
+      l2_idx: 0,
+      l1_title: payload.title,
+      l2_title: "",
+      display: payload.title,
+      is_l2: false,
+      is_compulsory: true,
+      section: "",
+      status: payload.status,
+      status_text: "",
+      is_scored: null,
+      url: payload.url,
+      task_kind: payload.kind,
+      platform: "chaoxing",
+      _element: null,
+      _directory_url: currentHref4(win)
+    };
+  }
+  function requestFromFrame(win, frame, message, responseType, timeoutMs = BRIDGE_TIMEOUT_MS) {
+    return new Promise((resolve) => {
+      const target = frame.contentWindow;
+      if (!win || !target) {
+        resolve(null);
+        return;
+      }
+      const requestId = `${responseType}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      let timer = null;
+      const cleanup = () => {
+        win.removeEventListener("message", handler);
+        if (timer !== null) {
+          try {
+            win.clearTimeout(timer);
+          } catch {
+          }
+          timer = null;
+        }
+      };
+      const handler = (event) => {
+        if (event.source !== target) return;
+        const data = event.data;
+        if (!data || data.source !== BRIDGE_SOURCE || data.type !== responseType) return;
+        if (data.requestId !== requestId) return;
+        cleanup();
+        resolve(data);
+      };
+      win.addEventListener("message", handler);
+      timer = win.setTimeout(() => {
+        cleanup();
+        resolve(null);
+      }, timeoutMs);
+      try {
+        target.postMessage({ ...message, source: BRIDGE_SOURCE, requestId }, "*");
+      } catch {
+        cleanup();
+        resolve(null);
+      }
+    });
+  }
+  var installedWorkers = /* @__PURE__ */ new WeakSet();
+  function installChaoxingIframeWorker(win, doc) {
+    if (installedWorkers.has(win)) return;
+    installedWorkers.add(win);
+    win.addEventListener("message", (event) => {
+      const data = event.data;
+      if (!data || data.source !== BRIDGE_SOURCE) return;
+      if (event.source !== win.parent) return;
+      const origin = event.origin === "null" ? "*" : event.origin;
+      if (data.type === "scan-catalog") {
+        const tasks = scanChaoxingCatalog(doc, win);
+        win.parent?.postMessage(
+          {
+            source: BRIDGE_SOURCE,
+            type: "catalog-result",
+            requestId: data.requestId,
+            tasks: serializeChaoxingTasks(tasks)
+          },
+          origin
+        );
+        return;
+      }
+      if (data.type === "open-task") {
+        const opened = clickChaoxingCatalogTask(doc, win, String(data.title ?? ""));
+        win.parent?.postMessage(
+          {
+            source: BRIDGE_SOURCE,
+            type: "open-result",
+            requestId: data.requestId,
+            opened
+          },
+          origin
+        );
+      }
+    });
+  }
+  var chaoxingPlatform = {
+    id: "chaoxing",
+    displayName: "学习通",
+    hosts: ["chaoxing.com", "chaoxing.net"],
+    capabilities: {
+      scan: true,
+      study: false,
+      solve: false,
+      loginState: true,
+      supportedTaskKinds: []
+    },
+    classifyPage(win, doc) {
+      return classify(pageKindFrom(win, doc));
+    },
+    pageKind(win, doc) {
+      return pageKindFrom(win, doc);
+    },
+    readLoginState(win, doc) {
+      return readPageLoginState(win, doc, {
+        cookieNames: ["_uid", "UID", "fid", "uf", "cx_p_token", "xxtenc"],
+        storageKeys: [],
+        userSelectors: [".username", ".userinfo", ".user-name", ".name"],
+        loggedInSelectors: [".userinfo", "#userSpace", 'img[alt="头像"]'],
+        loginPathRe: LOGIN_PATH_RE
+      });
+    },
+    catalogUrl(win, doc) {
+      return pageKindFrom(win, doc) === "catalog" ? currentHref4(win) : "";
+    },
+    async scanTasks(options) {
+      const win = options.win ?? null;
+      const docs = collectReadableDocuments(options.doc ?? null);
+      const direct = docs.flatMap((doc) => scanChaoxingCatalog(doc, win ?? doc.defaultView ?? null));
+      if (direct.length) return direct;
+      const frame = findCatalogFrame(options.doc ?? null);
+      if (frame) {
+        const response = await requestFromFrame(
+          win,
+          frame,
+          { type: "scan-catalog" },
+          "catalog-result"
+        );
+        const tasks = response?.tasks ?? [];
+        if (tasks.length) return tasks.map((task, index) => payloadToTask(task, index, win));
+      }
+      return [];
+    },
+    async openTask(task, context) {
+      if (context.signal?.aborted) return "skipped";
+      if (task.url) {
+        context.navigate(task.url);
+        return "opened";
+      }
+      const docs = collectReadableDocuments(context.doc ?? null);
+      for (const doc of docs) {
+        if (clickChaoxingCatalogTask(doc, context.win ?? null, task.l1_title)) return "opened";
+      }
+      const frame = findCatalogFrame(context.doc ?? null);
+      if (frame) {
+        const response = await requestFromFrame(
+          context.win ?? null,
+          frame,
+          { type: "open-task", title: task.l1_title },
+          "open-result",
+          1200
+        );
+        if (response?.opened) return "opened";
+      }
+      if (task._element?.isConnected) {
+        safeClick(task._element, context.win);
+        return "opened";
+      }
+      return "not_opened";
+    },
+    async solveCurrentPage(context) {
+      const docs = collectReadableDocuments(context.doc ?? null);
+      const exerciseDoc = docs.find((item) => item.querySelector(".TiMu")) ?? null;
+      if (!exerciseDoc) {
+        return {
+          outcome: "skipped_unsupported",
+          reason: "学习通：当前页面未识别到题目（仅支持读取章节/练习页）"
+        };
+      }
+      const questions = [...exerciseDoc.querySelectorAll(".TiMu")];
+      let single = 0;
+      let multiple = 0;
+      let judge = 0;
+      let other = 0;
+      for (const question of questions) {
+        const typeText = compactText3(question.querySelector(".newZy_TItle"));
+        if (/单选/.test(typeText)) single += 1;
+        else if (/多选/.test(typeText)) multiple += 1;
+        else if (/判断/.test(typeText)) judge += 1;
+        else other += 1;
+      }
+      const submitted = Boolean(exerciseDoc.querySelector(".myAnswerBx, .correctAnswerBx")) || /查看已批阅|已完成|本次成绩/.test(compactText3(exerciseDoc.body));
+      const summary = `已读取 ${questions.length} 题（单选 ${single} / 多选 ${multiple} / 判断 ${judge}` + (other ? ` / 其他 ${other}` : "") + "）";
+      context.logger?.info?.(`学习通：${summary}${submitted ? "，页面已提交" : ""}`);
+      return {
+        outcome: submitted ? "already_done" : "skipped_unsupported",
+        reason: `学习通：${summary}` + (submitted ? "，页面已提交，不重复作答" : "，当前适配层只读，不自动作答"),
+        question_types: [
+          ...single ? ["single_choice"] : [],
+          ...multiple ? ["multiple_choice"] : [],
+          ...judge ? ["true_false"] : [],
+          ...other ? ["unsupported"] : []
+        ]
+      };
+    }
+  };
+
+  // src/platforms/unipus.ts
+  function pageKindOf(kind) {
+    if (kind === "sso") return "login";
+    if (kind === "ucloud_directory") return "catalog";
+    if (kind === "player_v2" || kind === "player_v3_shell" || kind === "player_v3_frame" || kind === "player_v3_quiz_frame") {
+      return "task";
+    }
+    return "other";
+  }
+  var unipusPlatform = {
+    id: "unipus",
+    displayName: "U校园",
+    hosts: ["unipus.cn"],
+    capabilities: {
+      scan: true,
+      study: true,
+      solve: true,
+      loginState: true,
+      supportedTaskKinds: ["video", "document", "quiz", "homework", "unknown"]
+    },
+    classifyPage(win, doc) {
+      return classifyPage(currentHref4(win), doc);
+    },
+    pageKind(win, doc) {
+      return pageKindOf(classifyPage(currentHref4(win), doc));
+    },
+    readLoginState(win) {
+      const token = readLiveToken(win);
+      return {
+        loggedIn: Boolean(token),
+        accountLabel: token ? "U校园账号" : "未登录",
+        source: "live",
+        updatedAt: Date.now()
+      };
+    },
+    catalogUrl(win, doc) {
+      return classifyPage(currentHref4(win), doc) === "ucloud_directory" ? currentHref4(win) : "";
+    },
+    async scanTasks(options) {
+      return scanTasks({
+        currentUnitOnly: options.currentUnitOnly,
+        doc: options.doc,
+        win: options.win,
+        signal: options.signal,
+        logger: options.logger
+      });
+    },
+    async openTask(task, context) {
+      return openCatalogTask(task, {
+        doc: context.doc,
+        win: context.win,
+        signal: context.signal,
+        logger: context.logger
+      });
+    }
+  };
 
   // src/platforms/examGuard.ts
   var EXAM_URL_RE = /(?:^|[/#?&._=-])(?:exam|exams|examination|kaoshi)(?:[/#?&._=-]|$)|(?:answer-exam|stu-exam|doexamination|stuexamweb|exam[-_]?paper|examId|exam_id)/i;
@@ -30793,7 +31121,7 @@ ${q.text}`;
   var STRONG_QUIZ_SELECTOR = '.subject_node, .q_main, #playTopic-dialog, [class*="topic-dialog"], .container-problem, .problem-box, [class*="quiz"], [class*="exam"], [class*="homework"]';
   var WEAK_QUIZ_SELECTOR = '[class*="question"], textarea';
   var CATALOG_LINK_SELECTOR = "a[href], [data-url], [data-href], [data-link]";
-  function pageKindFrom(config, win, doc) {
+  function pageKindFrom2(config, win, doc) {
     if (!doc && !win) return "other";
     const href = currentHref4(win);
     const path = pathOf(href);
@@ -30824,7 +31152,7 @@ ${q.text}`;
     if (hasVisibleMatch(doc, win, WEAK_QUIZ_SELECTOR)) return "task";
     return "other";
   }
-  function classify(kind) {
+  function classify2(kind) {
     if (kind === "login") return "sso";
     if (kind === "catalog") return "ucloud_directory";
     if (kind === "task") return "player_v2";
@@ -30877,10 +31205,10 @@ ${q.text}`;
       hosts: config.hosts,
       capabilities,
       classifyPage(win, doc) {
-        return classify(pageKindFrom(config, win, doc));
+        return classify2(pageKindFrom2(config, win, doc));
       },
       pageKind(win, doc) {
-        return pageKindFrom(config, win, doc);
+        return pageKindFrom2(config, win, doc);
       },
       readLoginState(win, doc) {
         return readPageLoginState(win, doc, {
@@ -30892,7 +31220,7 @@ ${q.text}`;
         });
       },
       catalogUrl(win, doc) {
-        return pageKindFrom(config, win, doc) === "catalog" ? currentHref4(win) : "";
+        return pageKindFrom2(config, win, doc) === "catalog" ? currentHref4(win) : "";
       },
       async scanTasks(options) {
         const win = options.win ?? options.doc?.defaultView ?? null;
@@ -31188,7 +31516,8 @@ ${q.text}`;
   var PLATFORM_ADAPTERS = [
     unipusPlatform,
     yuketangPlatform,
-    zhidaoPlatform
+    zhidaoPlatform,
+    chaoxingPlatform
   ];
   function detectPlatform(url) {
     const host = hostOf(url);
@@ -36729,7 +37058,7 @@ ${q.text}`;
   // src/index.ts
   var VERSION = (() => {
     try {
-      return true ? "1.0.0-rc.6" : "1.0.0-rc.1";
+      return true ? "1.0.0-rc.7" : "1.0.0-rc.1";
     } catch {
       return "1.0.0-rc.1";
     }
@@ -36779,6 +37108,10 @@ ${q.text}`;
       isTop = false;
     }
     if (!isTop) {
+      if (runtimePlatform?.id === "chaoxing") {
+        installChaoxingIframeWorker(win, doc);
+        return;
+      }
       if (!runtimePlatform) {
         const worker = attachIframeWorker(win, doc, { config });
         worker.logger.info(
