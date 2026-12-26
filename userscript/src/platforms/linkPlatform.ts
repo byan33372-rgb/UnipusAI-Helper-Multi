@@ -48,6 +48,14 @@ export interface LinkPlatformConfig {
    * 只对这里列出的明确选择器放开，泛化兜底选择器仍要求有链接。
    */
   clickOnlySelectors?: readonly string[];
+  /**
+   * 「目录树 + 播放器」混合页的明确目录树标记（如智慧树 AI 智慧课程的学习页：
+   * 左侧知识模块/单元/资源树 + 右侧视频播放器）。可见即优先判目录，
+   * 不被同屏的 video/audio 抢先进成任务页，保证目录扫描与批量接力可用。
+   */
+  hybridCatalogSelectors?: readonly string[];
+  /** 折叠容器内也接受的可点击卡片选择器（智慧树 AI 课程未展开单元里的叶子）。 */
+  clickOnlyHiddenSelectors?: readonly string[];
   titleSelectors?: readonly string[];
   statusSelectors?: readonly string[];
   unitSelectors?: readonly string[];
@@ -88,6 +96,11 @@ function pageKindFrom(
   const path = pathOf(href);
   const route = routeOf(href) || path;
   if (config.loginPathRe.test(path) || hasVisiblePasswordForm(doc, win)) return 'login';
+
+  // 「目录树 + 播放器」混合页：明确的目录树标记先于媒体元素判目录。
+  for (const selector of config.hybridCatalogSelectors ?? []) {
+    if (hasVisibleMatch(doc, win, selector)) return 'catalog';
+  }
 
   // 视频/音频媒体元素与明确答题容器最优先（含同源 iframe：雨课堂 exercise 在 iframe 里）。
   const resolved = resolveQuizDocument(doc, win) ?? doc;
@@ -166,6 +179,7 @@ export function createLinkPlatform(config: LinkPlatformConfig): PlatformAdapter 
   const profile: CardScanProfile = {
     selectors: config.catalogSelectors,
     clickOnlySelectors: config.clickOnlySelectors,
+    clickOnlyHiddenSelectors: config.clickOnlyHiddenSelectors,
     titleSelectors: config.titleSelectors,
     statusSelectors: config.statusSelectors,
     unitSelectors: config.unitSelectors,

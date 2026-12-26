@@ -720,3 +720,71 @@ describe('AppRunner 多账号快照与切换', () => {
     plain.dispose();
   });
 });
+
+describe('知到 AI 智慧课程（新形态课程）学习页', () => {
+  const AI_COURSE_URL =
+    'https://ai-smart-course-student-pro.zhihuishu.com/learnPage/11111111/22222222/271723?mapUid=3333333333333333';
+
+  function createAiCourseWindow(catalog: string) {
+    return createWindow(
+      `<video src="https://wsvideo.example.com/a.mp4"></video>${catalog}`,
+      AI_COURSE_URL,
+    );
+  }
+
+  const leaf = (title: string, inner: string) => `
+    <div class="section-item-collapse-info">
+      <div class="section-item-collapse-title"><div class="title-text">${title}</div></div>
+      ${inner}
+    </div>`;
+
+  it('hybrid page: the catalog tree beats the co-located video player', () => {
+    const { win, doc } = createAiCourseWindow(leaf('Language Points', ''));
+    expect(zhidaoPlatform.pageKind(win, doc)).toBe('catalog');
+    expect(zhidaoPlatform.classifyPage(win, doc)).toBe('ucloud_directory');
+  });
+
+  it('scans leaves across collapsed units with clean titles, unit labels and statuses', async () => {
+    const { win, doc } = createAiCourseWindow(`
+      <div class="el-collapse">
+        <div class="el-collapse-item">
+          <button class="el-collapse-item__header"><div class="item-content"><div class="theme-name">知识模块Unit 1 Stepping Out</div></div></button>
+          <div class="el-collapse-item__wrap"><div class="el-collapse-item__content">
+            <div class="el-collapse-item collapse-item-sub">
+              <button class="el-collapse-item__header"><div class="item-content"><div class="sub-theme-name">知识单元：Warming up</div></div></button>
+              <div class="el-collapse-item__wrap"><div class="el-collapse-item__content">
+                ${leaf('Language Points', '<div class="collapse-info-progress"><div class="progress-text">必学 <span>2</span>/4</div></div>')}
+                ${leaf('Blind Dates', '')}
+              </div></div>
+            </div>
+            <div class="el-collapse-item collapse-item-sub" style="display: none">
+              <button class="el-collapse-item__header"><div class="item-content"><div class="sub-theme-name">知识单元：Critical Thinking</div></div></button>
+              <div class="el-collapse-item__wrap"><div class="el-collapse-item__content">
+                ${leaf('Language Points', '<div class="collapse-info-progress"><div class="checked-img"><img src="https://cdn.example.com/check.png"></div></div>')}
+              </div></div>
+            </div>
+          </div></div>
+        </div>
+      </div>`);
+    const tasks = await zhidaoPlatform.scanTasks({ doc, win });
+    expect(tasks).toHaveLength(3);
+
+    // 同名叶子分布在不同单元：按「标题@单元」去重，两条都保留
+    const warming = tasks.find(
+      (task) => task.l1_title === 'Language Points' && String(task.unit_label).includes('Warming up'),
+    )!;
+    expect(warming.status).toBe('doing');
+    expect(warming.status_text).toContain('2/4');
+
+    // 无任何进度标记的裸叶子（真实页面上是 `<!---->` 占位）不被「单元标题容器」过滤掉
+    const blind = tasks.find((task) => task.l1_title === 'Blind Dates')!;
+    expect(String(blind.unit_label)).toContain('Warming up');
+    expect(blind.status).toBe('unknown');
+
+    // 折叠单元里的叶子：标题/单元归属干净（不粘连进度文本），隐藏完成勾仍算已完成
+    const critical = tasks.find((task) => String(task.unit_label).includes('Critical Thinking'))!;
+    expect(critical.l1_title).toBe('Language Points');
+    expect(critical.status).toBe('done');
+    expect(critical.status_text).toBe('已完成');
+  });
+});

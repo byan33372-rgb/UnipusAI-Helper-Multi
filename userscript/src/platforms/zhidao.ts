@@ -15,6 +15,12 @@
  *   学习页：`studyvideoh5.zhihuishu.com/stuStudy`、`studyplush5`、`studywisdomh5`、
  *   `fusioncourseh5`、`hike.zhihuishu.com/aidedteaching/*`、`onlineweb.zhihuishu.com/onlinestuh5`、
  *   `hike-teaching-center.polymas.com/stu-hike/agent-course-hike/ai-course-center`
+ * - AI 智慧课程（新形态课程，2026-12 真机校准）：
+ *   `ai-smart-course-student-pro.zhihuishu.com/learnPage/*`，「知识模块/知识单元 + 播放器」混合页：
+ *   模块头 `.theme-name`、单元头 `.sub-theme-name`（`.el-collapse-item__header`），
+ *   资源叶子 `.section-item-collapse-info`（当前 `.active`），标题 `.title-text`，
+ *   进度 `.collapse-info-progress .progress-text`（「必学 N/M」），完成勾 `.checked-img`；
+ *   AI 学伴欢迎语 `.wel-tooltip-title`（「Hi，姓名」）可作账号名信号。
  * - 答题页：
  *   - 课中弹题：`#playTopic-dialog`（`.topic-title` / `.el-pager .number` / `.topic .radio ul > li` / `.btn`）
  *   - 共享课作业：`www.zhihuishu.com/stuExamWeb.html#/webExamList/dohomework`（`.subject_node` /
@@ -42,6 +48,8 @@ export const zhidaoPlatform = createLinkPlatform({
     '.user-name',
     '.nickname',
     '.my-name',
+    // AI 智慧课程学习页的 AI 学伴欢迎语（「Hi，姓名」）
+    '[class*="wel-tooltip-title"]',
   ],
   loginPathRe: /\/(?:login|signin|passport|sso|auth|cas)(?:\/|$)/i,
   // 目录/学习页关键字；「study」不单独入内，避免把 videoStudy 任务页误判成目录
@@ -80,8 +88,23 @@ export const zhidaoPlatform = createLinkPlatform({
     '[class*="card-container"]',
     '.chapter-item',
     '.chapter-content-second',
+    // AI 智慧课程学习页的资源叶子（知识模块/单元树内）
+    '.section-item-collapse-info',
   ],
+  // 「目录树 + 播放器」混合页：这些标记可见即判目录，不被同屏 video 抢先进成任务页
+  hybridCatalogSelectors: [
+    '.section-item-collapse-info',
+    '.child-info.hasvideo',
+    '.file-item',
+    '.clearfix.video',
+  ],
+  // 未展开的知识单元里叶子是隐藏节点，但点击仍会加载资源：扫描时放开可见性
+  clickOnlyHiddenSelectors: ['.section-item-collapse-info'],
   titleSelectors: [
+    // AI 智慧课程：单元/模块头在前（unitOf 也复用这组选择器），叶子标题 .title-text 在后
+    '.sub-theme-name',
+    '.theme-name',
+    '.title-text',
     '.child-name',
     '#lessonOrder',
     '.catalogue_title',
@@ -111,6 +134,8 @@ export const zhidaoPlatform = createLinkPlatform({
     '[class*="status"]',
   ],
   unitSelectors: [
+    // AI 智慧课程：叶子向上找 .el-collapse-item（单元/模块容器），标题用 .sub-theme-name/.theme-name
+    '.el-collapse-item',
     '.chapter-group',
     '.chapter-name',
     '.section-name',

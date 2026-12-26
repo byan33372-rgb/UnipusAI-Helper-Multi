@@ -32,6 +32,8 @@ const FINISH_ICON_SELECTORS: readonly string[] = [
   '.icon-finish',
   '.finished-icon',
   '.finish-icon',
+  // 智慧树 AI 智慧课程的叶子完成勾（.collapse-info-progress > .checked-img > img）
+  '.checked-img',
   '[class*="yuanquangou"]',
   'i[class*="finish"], i[class*="done"], i[class*="complete"]',
   'span[class*="finish"], span[class*="done"], span[class*="complete"]',
@@ -128,6 +130,7 @@ function statusFromCard(
   node: Element,
   statusSource: string,
   win?: Window | null,
+  allowHidden = false,
 ): { status: TaskStatus; statusText: string } {
   const byText = statusFromText(statusSource);
   if (byText.status !== 'unknown') return byText;
@@ -143,13 +146,14 @@ function statusFromCard(
     return { status: 'todo', statusText: rounded };
   }
 
+  // 折叠容器里的隐藏叶子（智慧树 AI 课程）：图标不要求可见，存在即算完成
   for (const selector of FINISH_ICON_SELECTORS) {
-    if (safeQueryAll(node, selector).some((el) => isReallyVisible(el, win))) {
+    if (safeQueryAll(node, selector).some((el) => allowHidden || isReallyVisible(el, win))) {
       return { status: 'done', statusText: '已完成' };
     }
   }
   for (const selector of LOCK_ICON_SELECTORS) {
-    if (safeQueryAll(node, selector).some((el) => isReallyVisible(el, win))) {
+    if (safeQueryAll(node, selector).some((el) => allowHidden || isReallyVisible(el, win))) {
       return { status: 'todo', statusText: '未解锁' };
     }
   }
@@ -220,6 +224,12 @@ export interface CardScanProfile {
   selectors: readonly string[];
   /** 允许没有 `<a href>` 的可点击卡片选择器（仅限明确列出的平台结构）。 */
   clickOnlySelectors?: readonly string[];
+  /**
+   * 折叠容器内也接受的可点击卡片选择器（智慧树 AI 智慧课程的知识模块/单元树：
+   * 未展开的单元里叶子是 display:none，但点击头/叶子仍会加载对应资源）。
+   * 只对这里明确列出的选择器放开可见性要求。
+   */
+  clickOnlyHiddenSelectors?: readonly string[];
   /** 卡片内标题选择器，按顺序取第一个可见非空。 */
   titleSelectors?: readonly string[];
   /** 卡片内状态选择器；读不到时回退整卡文本。 */
@@ -289,11 +299,16 @@ const DEFAULT_UNIT_SELECTORS = [
 
 const NAV_TEXT_RE = /^(?:首页|登录|注册|个人中心|设置|帮助|客服|下载|APP|返回|上一页|下一页|更多|全部课程)$/i;
 
-function titleOf(node: Element, selectors: readonly string[], win?: Window | null): string {
+function titleOf(
+  node: Element,
+  selectors: readonly string[],
+  win?: Window | null,
+  allowHidden = false,
+): string {
   for (const selector of selectors) {
     for (const element of safeQueryAll(node, selector)) {
       if (element === node) continue;
-      if (!isReallyVisible(element, win)) continue;
+      if (!allowHidden && !isReallyVisible(element, win)) continue;
       const text = compactText(element);
       if (text.length >= 2 && text.length <= 160) return text;
     }
@@ -301,7 +316,13 @@ function titleOf(node: Element, selectors: readonly string[], win?: Window | nul
   return compactText(node).slice(0, 160);
 }
 
-function unitOf(node: Element, selectors: readonly string[], win?: Window | null): string {
+function unitOf(
+  node: Element,
+  selectors: readonly string[],
+  win?: Window | null,
+  titleSelectors?: readonly string[],
+  allowHidden = false,
+): string {
   for (const attr of ['data-unit', 'data-unit-name', 'data-chapter', 'data-section']) {
     const value = String(node.getAttribute(attr) ?? '').replace(/\s+/g, ' ').trim();
     if (value) return value.slice(0, 80);
@@ -310,7 +331,14 @@ function unitOf(node: Element, selectors: readonly string[], win?: Window | null
   for (let depth = 0; current && depth < 5; depth += 1) {
     for (const selector of selectors) {
       if (!current.matches(selector)) continue;
-      const text = titleOf(current, DEFAULT_TITLE_SELECTORS, win);
+      // 单元标题优先用平台自己的标题选择器（如智慧树 AI 课程的 .sub-theme-name），
+      // 否则默认选择器会先命中容器内第一个叶子的标题。
+      const text = titleOf(
+        current,
+        titleSelectors ?? DEFAULT_TITLE_SELECTORS,
+        win,
+        allowHidden,
+      );
       if (text && text !== compactText(node)) return text.slice(0, 80);
     }
     current = current.parentElement;
@@ -344,6 +372,8 @@ export function scanCatalogCards(
     key: string;
     title: string;
     textLength: number;
+    /** 来自「折叠容器内也接受」的白名单选择器（隐藏叶子仍是任务，不是标题容器）。 */
+    allowHidden: boolean;
   }
   const byKey = new Map<string, Candidate>();
   const ordered: Candidate[] = [];
@@ -361,8 +391,11 @@ export function scanCatalogCards(
     }
   };
 
-  const addNode = (node: Element, allowNoHref: boolean): void => {
-    if (!isReallyVisible(node, win)) return;
+  const hiddenAllowed = (node: Element): boolean =>
+    Boolean(profile.clickOnlyHiddenSelectors?.some((selector) => node.matches(selector)));
+
+  const addNode = (node: Element, allowNoHref: boolean, allowHidden = false): void => {
+    if (!allowHidden && !isReallyVisible(node, win)) return;
     const fullText = compactText(node);
     if (!fullText || fullText.length > 500) return;
     const href = hrefOf(node, base);
@@ -373,10 +406,15 @@ export function scanCatalogCards(
     } else if (!allowNoHref) {
       return;
     }
-    const title = titleOf(node, titleSelectors, win);
+    const title = titleOf(node, titleSelectors, win, allowHidden);
     if (!title || NAV_TEXT_RE.test(title)) return;
-    const key = href ? `href:${href}` : `click:${clickKeyOf(node, title)}`;
-    accept({ node, href, key, title, textLength: fullText.length });
+    let key = href ? `href:${href}` : `click:${clickKeyOf(node, title)}`;
+    if (!href) {
+      // 无链接卡片：把单元拼进 key，避免不同单元里的同名叶子（如「Language Points」）被去重合并
+      const unit = unitOf(node, unitSelectors, win, titleSelectors, allowHidden);
+      if (unit) key += `@${unit.slice(0, 40)}`;
+    }
+    accept({ node, href, key, title, textLength: fullText.length, allowHidden });
   };
 
   for (const selector of profile.selectors) {
@@ -390,7 +428,7 @@ export function scanCatalogCards(
     const clickNodes: Element[] = [];
     for (const selector of profile.clickOnlySelectors) {
       for (const node of safeQueryAll(doc, selector)) {
-        if (isReallyVisible(node, win)) clickNodes.push(node);
+        if (isReallyVisible(node, win) || hiddenAllowed(node)) clickNodes.push(node);
       }
     }
     const innermost = clickNodes.filter(
@@ -398,11 +436,11 @@ export function scanCatalogCards(
     );
     for (const node of innermost) {
       if (ordered.length >= maxTasks) break;
-      addNode(node, true);
+      addNode(node, true, hiddenAllowed(node));
     }
   }
 
-  return ordered.slice(0, maxTasks).map(({ node, href, key, title }, index) => {
+  return ordered.slice(0, maxTasks).map(({ node, href, key, title, allowHidden }, index) => {
     // 状态：先读平台状态选择器，读不出再回退整卡文本
     const statusSource = statusSelectors
       .map((selector) => compactText(node.querySelector(selector)))
@@ -412,8 +450,9 @@ export function scanCatalogCards(
       node,
       statusSource || compactText(node),
       win,
+      allowHidden,
     );
-    const unit = unitOf(node, unitSelectors, win);
+    const unit = unitOf(node, unitSelectors, win, titleSelectors, hiddenAllowed(node));
     const tagText = typeTagOf(node);
     // 课堂签到/公告/直播等不是可自动执行的学习任务
     if (tagText.split(/\s+/).some((tag) => NON_TASK_TAG_RE.test(tag))) {
@@ -432,7 +471,14 @@ export function scanCatalogCards(
     // 过滤单元/章节标题容器：无类型标签、无状态、无链接，只是分组标题。
     // 真实雨课堂 studentLog 目录里，单元标题也会命中 .content-box section；
     // 不能用 typeText 判断，因为它可能来自泛化的 [class*="type"] 子节点。
-    if (kind === 'unknown' && status === 'unknown' && !href && !tagText) {
+    // 白名单隐藏叶子（allowHidden）是配置里明确的目录任务项，不参与该过滤。
+    if (
+      kind === 'unknown' &&
+      status === 'unknown' &&
+      !href &&
+      !tagText &&
+      !allowHidden
+    ) {
       return null;
     }
     const task: CatalogTask = {

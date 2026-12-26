@@ -4,6 +4,19 @@
 
 ---
 
+## Userscript v1.0.0-rc.8（2026-12-26）
+
+知到/智慧树 **AI 智慧课程（新形态课程）学习页**真机校准：
+
+- `[feat]` AI 智慧课程适配：`ai-smart-course-student-pro.zhihuishu.com/learnPage/*`「知识模块/知识单元 + 播放器」混合页判为目录页（新增 `hybridCatalogSelectors`，明确目录树先于同屏视频），目录扫描与批量接力可用；真实页面实测扫描 56 项资源叶子
+- `[feat]` 资源叶子扫描：`.section-item-collapse-info` 叶子（`.title-text` 标题、「必学 N/M」进度、`.checked-img` 完成勾）；折叠单元内叶子同样入扫（新增 `clickOnlyHiddenSelectors` 可见性白名单）；无链接卡片去重 key 拼入单元标签，不同单元的同名叶子（如「Language Points」）不再被合并
+- `[fix]` `statusFromCard` 完成/锁定图标对白名单隐藏叶子不再要求可见；无任何进度标记的裸叶子不再被「单元标题容器」过滤误杀
+- `[fix]` `unitOf` / `titleOf` 支持平台标题选择器与隐藏节点透传，单元归属与叶子标题不再粘连进度文本
+- `[feat]` 登录态：AI 学伴欢迎语 `.wel-tooltip-title`（「Hi，姓名」）作为账号名信号；真机验证账号名、目录扫描、叶子点击打开（深链恢复 + 资源切换）全部正常
+- `[test]` `platforms_calibration.test.ts` 新增 AI 智慧课程回归 2 项；全量 `npm run check` 877/877 通过（16 个测试文件）
+
+---
+
 ## Userscript v1.0.0-rc.7（2026-12-26）
 
 新增学习通（chaoxing）只读适配层：
