@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UnipusAI-Helper (U校园 AI 版全功能助手)
 // @namespace    https://github.com/byan33372-rgb/UnipusAI-Helper-Multi
-// @version      1.0.0-rc.9
+// @version      1.0.0-rc.10
 // @description  U 校园 AI 版自动化学习助手（多平台适配：U校园/雨课堂/知到）：支持双代播放器(course-v2/v3)、官方答案接口、OpenAI 兼容大模型、全题型自动作答、虚拟麦克风口语注入、学习时长模式与悬浮工作台。
 // @author       byan33372-rgb
 // @copyright    YSJohnson contributors (AGPL-3.0); independent build maintained by byan33372-rgb
@@ -24503,6 +24503,347 @@ ${q.text}`;
     return stateFromRecord(active, "cached");
   }
 
+  // src/platforms/media.ts
+  function mediaSource(media) {
+    return media.currentSrc || media.src || media.querySelector("source[src]")?.getAttribute("src") || "";
+  }
+  function isMediaVisible(media, win) {
+    try {
+      const style = win?.getComputedStyle?.(media);
+      if (style && (style.display === "none" || style.visibility === "hidden")) return false;
+    } catch {
+    }
+    return true;
+  }
+  function visibleMediaList(doc, win) {
+    if (!doc) return [];
+    const candidates = [...doc.querySelectorAll("video, audio")];
+    return candidates.filter((media) => Boolean(mediaSource(media)) && isMediaVisible(media, win));
+  }
+  function visibleMedia(doc, win) {
+    return visibleMediaList(doc, win)[0] ?? null;
+  }
+  function hasPlayableMedia(doc, win) {
+    return visibleMediaList(doc, win ?? doc?.defaultView ?? null).length > 0;
+  }
+  var PLAY_TOGGLE_SELECTORS = [
+    ".vjs-play-control",
+    '[class*="play-control"]',
+    '[class*="big-play"]',
+    '[class*="play-btn"]',
+    '[class*="playBtn"]',
+    'button[class*="play"]',
+    '[aria-label*="播放"]',
+    '[title*="播放"]'
+  ];
+  var PAUSE_STATE_RE = /(?:^|[\s_-])paus/i;
+  function findPlayToggle(doc, win) {
+    for (const selector of PLAY_TOGGLE_SELECTORS) {
+      let elements;
+      try {
+        elements = [...doc.querySelectorAll(selector)];
+      } catch {
+        continue;
+      }
+      for (const element of elements) {
+        if (element.closest("video, audio") === element) continue;
+        const style = win?.getComputedStyle?.(element);
+        if (style && (style.display === "none" || style.visibility === "hidden")) continue;
+        const className = String(element.className ?? "");
+        if (PAUSE_STATE_RE.test(className) && !/play/i.test(className)) continue;
+        return element;
+      }
+    }
+    return null;
+  }
+  function clampRate(value) {
+    const rate = Number(value);
+    if (!Number.isFinite(rate) || rate <= 0) return 1;
+    return Math.min(4, Math.max(0.25, rate));
+  }
+  function waitForEnded(getMedia, win, options, hooks = {}) {
+    const pollMs = Math.max(100, Math.trunc(options.pollMs ?? 500));
+    const maxWaitMs = Math.max(5e3, Math.trunc(options.maxWaitMs ?? 30 * 6e4));
+    const startedAt = Date.now();
+    return new Promise((resolve) => {
+      let settled = false;
+      let timer = null;
+      let abortHandler = null;
+      let bound = null;
+      const onEnded = () => finish({ ok: true });
+      const onError = () => {
+        if (hooks.onError?.()) return;
+        finish({ ok: false, reason: "媒体播放失败" });
+      };
+      const bind = (media) => {
+        if (bound === media) return;
+        if (bound) {
+          bound.removeEventListener("ended", onEnded);
+          bound.removeEventListener("error", onError);
+        }
+        bound = media;
+        if (bound) {
+          bound.addEventListener("ended", onEnded);
+          bound.addEventListener("error", onError);
+        }
+      };
+      const cleanup = () => {
+        if (timer !== null) {
+          try {
+            (win ?? globalThis).clearInterval(timer);
+          } catch {
+            clearInterval(timer);
+          }
+          timer = null;
+        }
+        bind(null);
+        if (abortHandler) options.signal?.removeEventListener("abort", abortHandler);
+      };
+      const finish = (result) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        resolve({ ...result, media: getMedia() });
+      };
+      abortHandler = () => finish({ ok: false, reason: "已停止" });
+      options.signal?.addEventListener("abort", abortHandler, { once: true });
+      const check = () => {
+        if (settled) return;
+        if (options.signal?.aborted) {
+          finish({ ok: false, reason: "已停止" });
+          return;
+        }
+        let media = getMedia();
+        if (!media || !media.isConnected) {
+          if (hooks.reacquire?.()) media = getMedia();
+        }
+        if (media && media !== bound) bind(media);
+        hooks.onPoll?.();
+        if (!media) {
+          if (Date.now() - startedAt >= maxWaitMs) {
+            finish({ ok: false, reason: "媒体元素已消失且未找到替代" });
+          }
+          return;
+        }
+        if (media.ended) {
+          finish({ ok: true });
+          return;
+        }
+        const duration = Number(media.duration);
+        if (Number.isFinite(duration) && duration > 0 && media.currentTime >= duration - 0.5) {
+          finish({ ok: true });
+          return;
+        }
+        if (Date.now() - startedAt >= maxWaitMs) {
+          finish({ ok: false, reason: "等待视频播放结束超时" });
+        }
+      };
+      try {
+        timer = (win ?? globalThis).setInterval(check, pollMs);
+      } catch {
+        timer = setInterval(check, pollMs);
+      }
+      check();
+    });
+  }
+  async function playMediaToEnd(doc, options = {}) {
+    const win = options.win ?? doc?.defaultView ?? null;
+    let media = visibleMedia(doc, win);
+    if (!media) return { ok: false, reason: "未找到可播放的视频/音频" };
+    if (options.signal?.aborted) return { ok: false, reason: "已停止", media };
+    const guards = options.guards !== false;
+    const pageState = {
+      /** 页面生命周期内是否成功起播过（不依赖元素 dataset——平台会重建 video 元素）。 */
+      playedOnce: false,
+      errorRetried: false,
+      lastAttemptAt: 0,
+      lastResumeAt: 0,
+      attempts: 0
+    };
+    const userPaused = /* @__PURE__ */ new WeakSet();
+    const attached = /* @__PURE__ */ new WeakSet();
+    const watchdogs = /* @__PURE__ */ new Set();
+    const getMedia = () => media;
+    const applyPlaybackSettings = (target) => {
+      try {
+        target.muted = options.muted !== false;
+      } catch {
+      }
+      if (Number.isFinite(options.playbackRate) && (options.playbackRate ?? 0) > 0) {
+        try {
+          target.playbackRate = clampRate(options.playbackRate);
+        } catch {
+        }
+      }
+    };
+    function attemptStart(target) {
+      const now = Date.now();
+      if (now - pageState.lastAttemptAt < 400) return;
+      pageState.lastAttemptAt = now;
+      try {
+        const played = target.play();
+        if (played && typeof played.catch === "function") {
+          played.catch(() => void 0);
+        }
+      } catch {
+      }
+    }
+    function armWatchdog(target) {
+      if (!guards) return;
+      const timer = setTimeout(() => {
+        watchdogs.delete(timer);
+        if (media !== target || !target.isConnected || target.ended) return;
+        if (userPaused.has(target)) return;
+        if (!target.paused) return;
+        if (pageState.attempts >= 3) return;
+        escalate(target);
+      }, 2500);
+      watchdogs.add(timer);
+    }
+    function escalate(target) {
+      pageState.attempts += 1;
+      if (pageState.attempts === 1 || pageState.attempts === 3) {
+        const toggle = doc ? findPlayToggle(doc, win) : null;
+        if (toggle) {
+          try {
+            safeClick(toggle, win);
+          } catch {
+          }
+        }
+      } else if (pageState.attempts === 2) {
+        try {
+          target.muted = true;
+        } catch {
+        }
+      }
+      attemptStart(target);
+      armWatchdog(target);
+    }
+    function attachGuards(target) {
+      if (attached.has(target)) return;
+      attached.add(target);
+      target.addEventListener("play", () => {
+        pageState.playedOnce = true;
+      });
+      if (!guards) return;
+      target.addEventListener("ratechange", () => {
+        if (media !== target) return;
+        const rate = Number(options.playbackRate);
+        if (!Number.isFinite(rate) || rate <= 0) return;
+        if (Math.abs(target.playbackRate - clampRate(rate)) > 0.01) {
+          try {
+            target.playbackRate = clampRate(rate);
+          } catch {
+          }
+        }
+      });
+      target.addEventListener("pause", () => {
+        if (media !== target || !pageState.playedOnce || target.ended) return;
+        if (userPaused.has(target)) return;
+        setTimeout(() => {
+          if (media !== target || !target.isConnected || target.ended || !target.paused) return;
+          if (userPaused.has(target)) return;
+          if (target.ownerDocument?.hidden) return;
+          if (Date.now() - pageState.lastResumeAt < 2500) return;
+          pageState.lastResumeAt = Date.now();
+          attemptStart(target);
+          armWatchdog(target);
+        }, 500);
+      });
+    }
+    const onDocClick = (event) => {
+      if (!event.isTrusted) return;
+      const target = event.target;
+      if (!target || typeof target.closest !== "function" || target.nodeType !== 1) return;
+      const inPlayer = target.closest('video, audio, [class*="player"], [class*="prism"], [class*="vjs"]');
+      if (!inPlayer) return;
+      const playIntent = target.closest('[class*="play"], [aria-label*="播放"]');
+      const wantsPlay = Boolean(playIntent && !PAUSE_STATE_RE.test(String(playIntent.className ?? "")));
+      const snapshot = visibleMediaList(doc, win).map((item) => ({
+        media: item,
+        playing: !item.paused && !item.ended
+      }));
+      setTimeout(() => {
+        for (const item of snapshot) {
+          if (!item.media.isConnected || item.media.ended) continue;
+          if (item.playing && item.media.paused && !wantsPlay) {
+            userPaused.add(item.media);
+          } else if (!item.playing && !item.media.paused) {
+            userPaused.delete(item.media);
+            if (guards && pageState.playedOnce) {
+              attemptStart(item.media);
+              armWatchdog(item.media);
+            }
+          }
+        }
+      }, 150);
+    };
+    const onVisibility = () => {
+      if (!doc || doc.hidden || !guards) return;
+      setTimeout(() => {
+        if (!pageState.playedOnce) return;
+        for (const item of visibleMediaList(doc, win)) {
+          if (item.paused && !item.ended && !userPaused.has(item)) {
+            attemptStart(item);
+            armWatchdog(item);
+          }
+        }
+      }, 800);
+    };
+    applyPlaybackSettings(media);
+    attachGuards(media);
+    if (doc) {
+      doc.addEventListener("click", onDocClick, true);
+      doc.addEventListener("visibilitychange", onVisibility);
+    }
+    attemptStart(media);
+    armWatchdog(media);
+    const duration = Number(media.duration);
+    const remainingMs = Number.isFinite(duration) && duration > 0 ? Math.max(
+      3e4,
+      (duration - Math.max(0, media.currentTime)) * 1e3 / Math.max(0.25, media.playbackRate || 1) + 3e4
+    ) : 30 * 6e4;
+    const maxWaitMs = Math.max(options.maxWaitMs ?? 0, Math.min(4 * 60 * 6e4, remainingMs));
+    const cleanupAll = () => {
+      for (const timer of watchdogs) clearTimeout(timer);
+      watchdogs.clear();
+      if (doc) {
+        doc.removeEventListener("click", onDocClick, true);
+        doc.removeEventListener("visibilitychange", onVisibility);
+      }
+    };
+    const result = await waitForEnded(getMedia, win, { ...options, maxWaitMs }, {
+      reacquire: () => {
+        const next = visibleMedia(doc, win);
+        if (!next || next === media) return false;
+        media = next;
+        applyPlaybackSettings(media);
+        attachGuards(media);
+        attemptStart(media);
+        armWatchdog(media);
+        return true;
+      },
+      onError: () => {
+        if (pageState.errorRetried) return false;
+        const target = media;
+        if (!target) return false;
+        pageState.errorRetried = true;
+        setTimeout(() => {
+          if (!target.isConnected) return;
+          try {
+            target.load();
+          } catch {
+          }
+          attemptStart(target);
+          armWatchdog(target);
+        }, 1200);
+        return true;
+      }
+    });
+    cleanupAll();
+    return { ...result, attempts: pageState.attempts };
+  }
+
   // src/engine/sessionStore.ts
   var SESSION_STORAGE_KEY = "unipus.session.v1";
   var DEFAULT_SESSION_MAX_AGE_MS = 6 * 60 * 60 * 1e3;
@@ -25443,7 +25784,7 @@ ${q.text}`;
   }
   function defaultVersion() {
     try {
-      return true ? "1.0.0-rc.9" : "1.0.0-rc.1";
+      return true ? "1.0.0-rc.10" : "1.0.0-rc.1";
     } catch {
       return "1.0.0-rc.1";
     }
@@ -26018,6 +26359,18 @@ ${q.text}`;
       return Boolean(saved && saved !== resource);
     }
     /**
+     * 「目录树 + 播放器」混合页（智慧树 AI 课程等）：页面被判为目录，
+     * 但页面上有可见可播放媒体——「处理当前页 / 仅挂当前页」同样可用。
+     */
+    _isHybridMediaPage() {
+      if (this._pageKind !== "ucloud_directory") return false;
+      try {
+        return hasPlayableMedia(this._doc, this._win);
+      } catch {
+        return false;
+      }
+    }
+    /**
      * 「等待登录」涓点恢复：检测到实时登录态或用户主动操作时回到「就绪」。
      */
     _recoverFromWaitingLogin(userInitiated) {
@@ -26494,7 +26847,7 @@ ${q.text}`;
       if (this._disposed) return { ok: false, error: "工作台已关闭" };
       this.refreshPageKind();
       this._recoverFromWaitingLogin(true);
-      if (!PLAYER_KINDS.has(this._pageKind)) {
+      if (!PLAYER_KINDS.has(this._pageKind) && !this._isHybridMediaPage()) {
         const message = "当前页面不支持「处理当前页」，请进入播放器 / 内容页后再试";
         this._logger.warn(message);
         return { ok: false, error: message };
@@ -26679,7 +27032,7 @@ ${q.text}`;
       const muteMedia = options?.muteMedia !== false;
       const submitAfterSegment = options?.submit === true;
       if (options?.currentPageOnly) {
-        if (!PLAYER_KINDS.has(this._pageKind)) {
+        if (!PLAYER_KINDS.has(this._pageKind) && !this._isHybridMediaPage()) {
           const message = "当前页面不支持「仅挂当前页」，请先进入题目播放器页面";
           this._logger.warn(message);
           return { ok: false, error: message };
@@ -29909,344 +30262,6 @@ ${q.text}`;
     if (domLooksLikeExam(targetDoc, targetWin)) return true;
     if (textLooksLikeExam(targetDoc)) return true;
     return false;
-  }
-
-  // src/platforms/media.ts
-  function mediaSource(media) {
-    return media.currentSrc || media.src || media.querySelector("source[src]")?.getAttribute("src") || "";
-  }
-  function isMediaVisible(media, win) {
-    try {
-      const style = win?.getComputedStyle?.(media);
-      if (style && (style.display === "none" || style.visibility === "hidden")) return false;
-    } catch {
-    }
-    return true;
-  }
-  function visibleMediaList(doc, win) {
-    if (!doc) return [];
-    const candidates = [...doc.querySelectorAll("video, audio")];
-    return candidates.filter((media) => Boolean(mediaSource(media)) && isMediaVisible(media, win));
-  }
-  function visibleMedia(doc, win) {
-    return visibleMediaList(doc, win)[0] ?? null;
-  }
-  var PLAY_TOGGLE_SELECTORS = [
-    ".vjs-play-control",
-    '[class*="play-control"]',
-    '[class*="big-play"]',
-    '[class*="play-btn"]',
-    '[class*="playBtn"]',
-    'button[class*="play"]',
-    '[aria-label*="播放"]',
-    '[title*="播放"]'
-  ];
-  var PAUSE_STATE_RE = /(?:^|[\s_-])paus/i;
-  function findPlayToggle(doc, win) {
-    for (const selector of PLAY_TOGGLE_SELECTORS) {
-      let elements;
-      try {
-        elements = [...doc.querySelectorAll(selector)];
-      } catch {
-        continue;
-      }
-      for (const element of elements) {
-        if (element.closest("video, audio") === element) continue;
-        const style = win?.getComputedStyle?.(element);
-        if (style && (style.display === "none" || style.visibility === "hidden")) continue;
-        const className = String(element.className ?? "");
-        if (PAUSE_STATE_RE.test(className) && !/play/i.test(className)) continue;
-        return element;
-      }
-    }
-    return null;
-  }
-  function clampRate(value) {
-    const rate = Number(value);
-    if (!Number.isFinite(rate) || rate <= 0) return 1;
-    return Math.min(4, Math.max(0.25, rate));
-  }
-  function waitForEnded(getMedia, win, options, hooks = {}) {
-    const pollMs = Math.max(100, Math.trunc(options.pollMs ?? 500));
-    const maxWaitMs = Math.max(5e3, Math.trunc(options.maxWaitMs ?? 30 * 6e4));
-    const startedAt = Date.now();
-    return new Promise((resolve) => {
-      let settled = false;
-      let timer = null;
-      let abortHandler = null;
-      let bound = null;
-      const onEnded = () => finish({ ok: true });
-      const onError = () => {
-        if (hooks.onError?.()) return;
-        finish({ ok: false, reason: "媒体播放失败" });
-      };
-      const bind = (media) => {
-        if (bound === media) return;
-        if (bound) {
-          bound.removeEventListener("ended", onEnded);
-          bound.removeEventListener("error", onError);
-        }
-        bound = media;
-        if (bound) {
-          bound.addEventListener("ended", onEnded);
-          bound.addEventListener("error", onError);
-        }
-      };
-      const cleanup = () => {
-        if (timer !== null) {
-          try {
-            (win ?? globalThis).clearInterval(timer);
-          } catch {
-            clearInterval(timer);
-          }
-          timer = null;
-        }
-        bind(null);
-        if (abortHandler) options.signal?.removeEventListener("abort", abortHandler);
-      };
-      const finish = (result) => {
-        if (settled) return;
-        settled = true;
-        cleanup();
-        resolve({ ...result, media: getMedia() });
-      };
-      abortHandler = () => finish({ ok: false, reason: "已停止" });
-      options.signal?.addEventListener("abort", abortHandler, { once: true });
-      const check = () => {
-        if (settled) return;
-        if (options.signal?.aborted) {
-          finish({ ok: false, reason: "已停止" });
-          return;
-        }
-        let media = getMedia();
-        if (!media || !media.isConnected) {
-          if (hooks.reacquire?.()) media = getMedia();
-        }
-        if (media && media !== bound) bind(media);
-        hooks.onPoll?.();
-        if (!media) {
-          if (Date.now() - startedAt >= maxWaitMs) {
-            finish({ ok: false, reason: "媒体元素已消失且未找到替代" });
-          }
-          return;
-        }
-        if (media.ended) {
-          finish({ ok: true });
-          return;
-        }
-        const duration = Number(media.duration);
-        if (Number.isFinite(duration) && duration > 0 && media.currentTime >= duration - 0.5) {
-          finish({ ok: true });
-          return;
-        }
-        if (Date.now() - startedAt >= maxWaitMs) {
-          finish({ ok: false, reason: "等待视频播放结束超时" });
-        }
-      };
-      try {
-        timer = (win ?? globalThis).setInterval(check, pollMs);
-      } catch {
-        timer = setInterval(check, pollMs);
-      }
-      check();
-    });
-  }
-  async function playMediaToEnd(doc, options = {}) {
-    const win = options.win ?? doc?.defaultView ?? null;
-    let media = visibleMedia(doc, win);
-    if (!media) return { ok: false, reason: "未找到可播放的视频/音频" };
-    if (options.signal?.aborted) return { ok: false, reason: "已停止", media };
-    const guards = options.guards !== false;
-    const pageState = {
-      /** 页面生命周期内是否成功起播过（不依赖元素 dataset——平台会重建 video 元素）。 */
-      playedOnce: false,
-      errorRetried: false,
-      lastAttemptAt: 0,
-      lastResumeAt: 0,
-      attempts: 0
-    };
-    const userPaused = /* @__PURE__ */ new WeakSet();
-    const attached = /* @__PURE__ */ new WeakSet();
-    const watchdogs = /* @__PURE__ */ new Set();
-    const getMedia = () => media;
-    const applyPlaybackSettings = (target) => {
-      try {
-        target.muted = options.muted !== false;
-      } catch {
-      }
-      if (Number.isFinite(options.playbackRate) && (options.playbackRate ?? 0) > 0) {
-        try {
-          target.playbackRate = clampRate(options.playbackRate);
-        } catch {
-        }
-      }
-    };
-    function attemptStart(target) {
-      const now = Date.now();
-      if (now - pageState.lastAttemptAt < 400) return;
-      pageState.lastAttemptAt = now;
-      try {
-        const played = target.play();
-        if (played && typeof played.catch === "function") {
-          played.catch(() => void 0);
-        }
-      } catch {
-      }
-    }
-    function armWatchdog(target) {
-      if (!guards) return;
-      const timer = setTimeout(() => {
-        watchdogs.delete(timer);
-        if (media !== target || !target.isConnected || target.ended) return;
-        if (userPaused.has(target)) return;
-        if (!target.paused) return;
-        if (pageState.attempts >= 3) return;
-        escalate(target);
-      }, 2500);
-      watchdogs.add(timer);
-    }
-    function escalate(target) {
-      pageState.attempts += 1;
-      if (pageState.attempts === 1 || pageState.attempts === 3) {
-        const toggle = doc ? findPlayToggle(doc, win) : null;
-        if (toggle) {
-          try {
-            safeClick(toggle, win);
-          } catch {
-          }
-        }
-      } else if (pageState.attempts === 2) {
-        try {
-          target.muted = true;
-        } catch {
-        }
-      }
-      attemptStart(target);
-      armWatchdog(target);
-    }
-    function attachGuards(target) {
-      if (attached.has(target)) return;
-      attached.add(target);
-      target.addEventListener("play", () => {
-        pageState.playedOnce = true;
-      });
-      if (!guards) return;
-      target.addEventListener("ratechange", () => {
-        if (media !== target) return;
-        const rate = Number(options.playbackRate);
-        if (!Number.isFinite(rate) || rate <= 0) return;
-        if (Math.abs(target.playbackRate - clampRate(rate)) > 0.01) {
-          try {
-            target.playbackRate = clampRate(rate);
-          } catch {
-          }
-        }
-      });
-      target.addEventListener("pause", () => {
-        if (media !== target || !pageState.playedOnce || target.ended) return;
-        if (userPaused.has(target)) return;
-        setTimeout(() => {
-          if (media !== target || !target.isConnected || target.ended || !target.paused) return;
-          if (userPaused.has(target)) return;
-          if (target.ownerDocument?.hidden) return;
-          if (Date.now() - pageState.lastResumeAt < 2500) return;
-          pageState.lastResumeAt = Date.now();
-          attemptStart(target);
-          armWatchdog(target);
-        }, 500);
-      });
-    }
-    const onDocClick = (event) => {
-      if (!event.isTrusted) return;
-      const target = event.target;
-      if (!target || typeof target.closest !== "function" || target.nodeType !== 1) return;
-      const inPlayer = target.closest('video, audio, [class*="player"], [class*="prism"], [class*="vjs"]');
-      if (!inPlayer) return;
-      const playIntent = target.closest('[class*="play"], [aria-label*="播放"]');
-      const wantsPlay = Boolean(playIntent && !PAUSE_STATE_RE.test(String(playIntent.className ?? "")));
-      const snapshot = visibleMediaList(doc, win).map((item) => ({
-        media: item,
-        playing: !item.paused && !item.ended
-      }));
-      setTimeout(() => {
-        for (const item of snapshot) {
-          if (!item.media.isConnected || item.media.ended) continue;
-          if (item.playing && item.media.paused && !wantsPlay) {
-            userPaused.add(item.media);
-          } else if (!item.playing && !item.media.paused) {
-            userPaused.delete(item.media);
-            if (guards && pageState.playedOnce) {
-              attemptStart(item.media);
-              armWatchdog(item.media);
-            }
-          }
-        }
-      }, 150);
-    };
-    const onVisibility = () => {
-      if (!doc || doc.hidden || !guards) return;
-      setTimeout(() => {
-        if (!pageState.playedOnce) return;
-        for (const item of visibleMediaList(doc, win)) {
-          if (item.paused && !item.ended && !userPaused.has(item)) {
-            attemptStart(item);
-            armWatchdog(item);
-          }
-        }
-      }, 800);
-    };
-    applyPlaybackSettings(media);
-    attachGuards(media);
-    if (doc) {
-      doc.addEventListener("click", onDocClick, true);
-      doc.addEventListener("visibilitychange", onVisibility);
-    }
-    attemptStart(media);
-    armWatchdog(media);
-    const duration = Number(media.duration);
-    const remainingMs = Number.isFinite(duration) && duration > 0 ? Math.max(
-      3e4,
-      (duration - Math.max(0, media.currentTime)) * 1e3 / Math.max(0.25, media.playbackRate || 1) + 3e4
-    ) : 30 * 6e4;
-    const maxWaitMs = Math.max(options.maxWaitMs ?? 0, Math.min(4 * 60 * 6e4, remainingMs));
-    const cleanupAll = () => {
-      for (const timer of watchdogs) clearTimeout(timer);
-      watchdogs.clear();
-      if (doc) {
-        doc.removeEventListener("click", onDocClick, true);
-        doc.removeEventListener("visibilitychange", onVisibility);
-      }
-    };
-    const result = await waitForEnded(getMedia, win, { ...options, maxWaitMs }, {
-      reacquire: () => {
-        const next = visibleMedia(doc, win);
-        if (!next || next === media) return false;
-        media = next;
-        applyPlaybackSettings(media);
-        attachGuards(media);
-        attemptStart(media);
-        armWatchdog(media);
-        return true;
-      },
-      onError: () => {
-        if (pageState.errorRetried) return false;
-        const target = media;
-        if (!target) return false;
-        pageState.errorRetried = true;
-        setTimeout(() => {
-          if (!target.isConnected) return;
-          try {
-            target.load();
-          } catch {
-          }
-          attemptStart(target);
-          armWatchdog(target);
-        }, 1200);
-        return true;
-      }
-    });
-    cleanupAll();
-    return { ...result, attempts: pageState.attempts };
   }
 
   // src/platforms/quizParser.ts
@@ -37354,7 +37369,7 @@ ${q.text}`;
   // src/index.ts
   var VERSION = (() => {
     try {
-      return true ? "1.0.0-rc.9" : "1.0.0-rc.1";
+      return true ? "1.0.0-rc.10" : "1.0.0-rc.1";
     } catch {
       return "1.0.0-rc.1";
     }
