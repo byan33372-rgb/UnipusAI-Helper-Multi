@@ -67,6 +67,11 @@ function visibleMedia(doc: Document | null, win: Window | null): HTMLMediaElemen
   return visibleMediaList(doc, win)[0] ?? null;
 }
 
+/** 页面是否存在可见可播放媒体（混合目录页「处理当前页 / 仅挂当前页」门禁用）。 */
+export function hasPlayableMedia(doc: Document | null, win?: Window | null): boolean {
+  return visibleMediaList(doc, win ?? doc?.defaultView ?? null).length > 0;
+}
+
 /** 播放按钮候选：类名/aria 带播放语义的可见控件；排除「暂停态」容器类名误命中。 */
 const PLAY_TOGGLE_SELECTORS = [
   '.vjs-play-control',

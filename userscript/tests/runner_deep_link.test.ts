@@ -160,3 +160,46 @@ describe('工作台宿主断开守护', () => {
     runner.dispose();
   });
 });
+
+describe('混合目录页「处理当前页」门禁', () => {
+  beforeEach(() => {
+    resetGmMemoryForTest();
+    setGmAdapterForTest(null);
+  });
+  afterEach(() => {
+    setGmAdapterForTest(null);
+  });
+
+  it('allows quickSolve on a hybrid catalog page with visible media', async () => {
+    const { win, doc } = createWindow(
+      '<video src="https://wsvideo.example.com/a.mp4"></video>',
+      AI_COURSE_DIR,
+    );
+    const runner = new AppRunner({
+      win,
+      doc,
+      config: { ...DEFAULT_CONFIG },
+      platform: {
+        ...zhidaoCatalogPlatform(),
+        solveCurrentPage: async () => ({ outcome: 'done' as const }),
+      },
+    });
+    const result = await runner.quickSolve();
+    expect(result.ok).toBe(true);
+    runner.dispose();
+  });
+
+  it('still rejects quickSolve on a catalog page without media', async () => {
+    const { win, doc } = createWindow('', AI_COURSE_DIR);
+    const runner = new AppRunner({
+      win,
+      doc,
+      config: { ...DEFAULT_CONFIG },
+      platform: zhidaoCatalogPlatform(),
+    });
+    const result = await runner.quickSolve();
+    expect(result.ok).toBe(false);
+    expect(result.error).toContain('处理当前页');
+    runner.dispose();
+  });
+});

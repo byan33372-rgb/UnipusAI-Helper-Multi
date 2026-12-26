@@ -80,6 +80,7 @@ import {
   resolveDisplayLoginState,
   switchPlatformAccount,
 } from '../platforms/loginStore';
+import { hasPlayableMedia } from '../platforms/media';
 import type {
   PlatformAdapter,
   PlatformLoginRecord,
@@ -1157,6 +1158,19 @@ export class AppRunner {
   }
 
   /**
+   * 「目录树 + 播放器」混合页（智慧树 AI 课程等）：页面被判为目录，
+   * 但页面上有可见可播放媒体——「处理当前页 / 仅挂当前页」同样可用。
+   */
+  private _isHybridMediaPage(): boolean {
+    if (this._pageKind !== 'ucloud_directory') return false;
+    try {
+      return hasPlayableMedia(this._doc, this._win);
+    } catch {
+      return false;
+    }
+  }
+
+  /**
    * 「等待登录」涓点恢复：检测到实时登录态或用户主动操作时回到「就绪」。
    */
   private _recoverFromWaitingLogin(userInitiated: boolean): boolean {
@@ -1718,7 +1732,7 @@ export class AppRunner {
     if (this._disposed) return { ok: false, error: '工作台已关闭' };
     this.refreshPageKind();
     this._recoverFromWaitingLogin(true);
-    if (!PLAYER_KINDS.has(this._pageKind)) {
+    if (!PLAYER_KINDS.has(this._pageKind) && !this._isHybridMediaPage()) {
       const message = '当前页面不支持「处理当前页」，请进入播放器 / 内容页后再试';
       this._logger.warn(message);
       return { ok: false, error: message };
@@ -1924,7 +1938,7 @@ export class AppRunner {
     const submitAfterSegment = options?.submit === true;
 
     if (options?.currentPageOnly) {
-      if (!PLAYER_KINDS.has(this._pageKind)) {
+      if (!PLAYER_KINDS.has(this._pageKind) && !this._isHybridMediaPage()) {
         const message = '当前页面不支持「仅挂当前页」，请先进入题目播放器页面';
         this._logger.warn(message);
         return { ok: false, error: message };
