@@ -787,4 +787,31 @@ describe('知到 AI 智慧课程（新形态课程）学习页', () => {
     expect(critical.status).toBe('done');
     expect(critical.status_text).toBe('已完成');
   });
+
+  it('expands collapsed units before scanning so lazy-mounted leaves become reachable', async () => {
+    const { win, doc } = createAiCourseWindow(`
+      <div class="el-collapse">
+        <div class="el-collapse-item is-active">
+          <button class="el-collapse-item__header is-active"><div class="item-content"><div class="sub-theme-name">知识单元：Warming up</div></div></button>
+          <div class="el-collapse-item__wrap"><div class="el-collapse-item__content">
+            ${leaf('Language Points', '<div class="collapse-info-progress"><div class="progress-text">必学 <span>1</span>/1</div></div>')}
+          </div></div>
+        </div>
+        <div class="el-collapse-item">
+          <button class="el-collapse-item__header"><div class="item-content"><div class="sub-theme-name">知识单元：Critical Thinking</div></div></button>
+          <div class="el-collapse-item__wrap" style="display: none"><div class="el-collapse-item__content">
+            ${leaf('Love Poems', '<div class="collapse-info-progress"><div class="progress-text">必学 <span>0</span>/2</div></div>')}
+          </div></div>
+        </div>
+      </div>`);
+    // jsdom 没有 Vue：展开点击不会真的挂载内容，用折叠头上的点击计数证明展开逻辑执行
+    const collapsedHeader = doc.querySelectorAll('.el-collapse-item__header')[1] as HTMLElement;
+    let collapsedClicks = 0;
+    collapsedHeader.addEventListener('click', () => {
+      collapsedClicks += 1;
+    });
+    const tasks = await zhidaoPlatform.scanTasks({ doc, win });
+    expect(collapsedClicks).toBeGreaterThan(0);
+    expect(tasks.map((task) => task.l1_title)).toEqual(['Language Points', 'Love Poems']);
+  });
 });

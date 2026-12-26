@@ -2463,10 +2463,10 @@ export class AppRunner {
       }
     }
     if (!owned) {
-      // P1-1：抢锁失败不能静默停在「就绪」。再轮询 2 次（锁可能刚好被释放），
-      // 仍然失败则明确提示用户，而不是把批量永久停在后台。
-      for (let attempt = 0; attempt < 2 && !owned; attempt += 1) {
-        await this._sleepFn(250);
+      // P1-1：抢锁失败不能静默停在「就绪」。轮询重载会话等 owner 释放或心跳过期
+      // （TTL 15s），最多 20s；仍然失败则明确提示用户，而不是把批量永久停在后台。
+      for (let attempt = 0; attempt < 10 && !owned; attempt += 1) {
+        await this._sleepFn(2000);
         if (this._disposed) return;
         this._session.load();
         if (!this._session.running) {
@@ -3392,11 +3392,41 @@ export class AppRunner {
         this._stopHeartbeat();
         return;
       }
+      this._syncSessionFromDisk();
       if (!this._session.touchOwnership(this.tabId)) {
         this._logger.warn('批量执行权已转移到其他标签页，本页停止自动续跑');
         this._stopHeartbeat();
       }
     }, this._heartbeatMs);
+  }
+
+  /**
+   * 心跳拍从盘上同步会话：多标签页同时重注入后各自持有启动时的内存快照
+   * （run / owner / completed 会互相脱节），每拍比对 updatedAt；其他标签页写入
+   * （释放执行权、记完成、停止会话）时采纳并通知，避免「需要检查」假死与旧态续跑。
+   */
+  private _syncSessionFromDisk(): void {
+    try {
+      const before = {
+        updatedAt: this._session.state.updatedAt,
+        running: this._session.state.running,
+        owner: this._session.state.ownerTabId,
+        completed: this._session.state.completedCount,
+      };
+      this._session.load();
+      const after = this._session.state;
+      if (
+        before.updatedAt !== after.updatedAt &&
+        (before.running !== after.running ||
+          before.owner !== after.ownerTabId ||
+          before.completed !== after.completedCount)
+      ) {
+        this._logger.info('检测到其他标签页更新了会话状态，本页已同步');
+        this.notify();
+      }
+    } catch {
+      // 盘上同步失败不阻断心跳
+    }
   }
 
   private _stopHeartbeat(): void {

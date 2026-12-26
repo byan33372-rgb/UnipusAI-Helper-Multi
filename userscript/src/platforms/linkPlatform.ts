@@ -56,6 +56,17 @@ export interface LinkPlatformConfig {
   hybridCatalogSelectors?: readonly string[];
   /** 折叠容器内也接受的可点击卡片选择器（智慧树 AI 课程未展开单元里的叶子）。 */
   clickOnlyHiddenSelectors?: readonly string[];
+  /**
+   * 扫描前展开折叠树（智慧树 AI 课程知识模块/单元树懒挂载：刚加载时 DOM 里只有
+   * 活动单元，未挂载单元的叶子既扫不到也重定位不到）。扫描/重定位前点击折叠头
+   * 展开并等待挂载；`selector` 命中可折叠头，父项 `.el-collapse-item` 无
+   * `is-active` 视为折叠。
+   */
+  preScanExpand?: {
+    selector: string;
+    rounds?: number;
+    settleMs?: number;
+  };
   titleSelectors?: readonly string[];
   statusSelectors?: readonly string[];
   unitSelectors?: readonly string[];
@@ -145,6 +156,42 @@ function classify(kind: PlatformPageKind): PageKind {
   return 'other';
 }
 
+/**
+ * 扫描前展开折叠树：点击未激活的折叠头（父 `.el-collapse-item` 无 `is-active`），
+ * 每轮等待挂载后再扫下一轮（模块头展开后其内单元头才进 DOM，需要多轮）。
+ */
+async function expandCollapsedHeaders(
+  doc: Document | null,
+  win: Window | null,
+  config: LinkPlatformConfig,
+): Promise<void> {
+  const conf = config.preScanExpand;
+  if (!doc || !conf) return;
+  const rounds = Math.max(1, Math.trunc(conf.rounds ?? 2));
+  const settleMs = Math.max(100, Math.trunc(conf.settleMs ?? 300));
+  for (let round = 0; round < rounds; round += 1) {
+    let headers: Element[];
+    try {
+      headers = [...doc.querySelectorAll(conf.selector)];
+    } catch {
+      return;
+    }
+    const collapsed = headers.filter((header) => {
+      const item = header.closest('.el-collapse-item') ?? header.parentElement;
+      return item !== null && !item.classList.contains('is-active');
+    });
+    if (!collapsed.length) return;
+    for (const header of collapsed) {
+      try {
+        safeClick(header, win);
+      } catch {
+        // 单个头点击失败不阻断其余展开
+      }
+    }
+    await new Promise((resolve) => setTimeout(resolve, settleMs));
+  }
+}
+
 function inferTaskKind(doc: Document | null, win: Window | null): CatalogTask['task_kind'] {
   if (!doc) return 'unknown';
   // 题目可能在同源 iframe 里（雨课堂 #iframeExerciseId），要先解析答题文档再判断题型。
@@ -227,7 +274,9 @@ export function createLinkPlatform(config: LinkPlatformConfig): PlatformAdapter 
 
     async scanTasks(options: PlatformScanOptions): Promise<CatalogTask[]> {
       const win = options.win ?? options.doc?.defaultView ?? null;
-      return scanCatalogCards(options.doc ?? null, config.id, profile, win, currentHref(win));
+      const doc = options.doc ?? null;
+      await expandCollapsedHeaders(doc, win, config);
+      return scanCatalogCards(doc, config.id, profile, win, currentHref(win));
     },
 
     async openTask(task: CatalogTask, context: PlatformOpenContext): Promise<PlatformOpenResult> {
@@ -244,6 +293,8 @@ export function createLinkPlatform(config: LinkPlatformConfig): PlatformAdapter 
       }
       // 从任务页返回目录 / 刷新后，会话里的 _element 无法持久化；用当前目录 DOM
       // 重新扫描一遍，按稳定 id（或标题+单元）找回卡片再点击，避免批量第二项起全部 not_opened。
+      // 懒挂载折叠树（AI 课程）先展开再扫，否则未挂载单元的叶子永远找不到。
+      await expandCollapsedHeaders(context.doc ?? null, context.win ?? null, config);
       const fresh = scanCatalogCards(
         context.doc ?? null,
         config.id,

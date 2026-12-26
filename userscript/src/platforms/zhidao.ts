@@ -100,6 +100,12 @@ export const zhidaoPlatform = createLinkPlatform({
   ],
   // 未展开的知识单元里叶子是隐藏节点，但点击仍会加载资源：扫描时放开可见性
   clickOnlyHiddenSelectors: ['.section-item-collapse-info'],
+  // 知识模块/单元树懒挂载：扫描/重定位前展开折叠头（多轮：模块头→单元头）
+  preScanExpand: {
+    selector: '.el-collapse-item__header',
+    rounds: 3,
+    settleMs: 350,
+  },
   titleSelectors: [
     // AI 智慧课程：单元/模块头在前（unitOf 也复用这组选择器），叶子标题 .title-text 在后
     '.sub-theme-name',
