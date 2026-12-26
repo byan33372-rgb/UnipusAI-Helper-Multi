@@ -13,7 +13,7 @@
 > 提交历史已重置为独立根提交；上游仅作来源与许可溯源，不向上游提交 PR。
 
 <p align="center">
-  <a href="https://github.com/byan33372-rgb/UnipusAI-Helper-Multi/releases"><img alt="Userscript" src="https://img.shields.io/badge/userscript-v1.0.0--rc.11-007AFF"></a>
+  <a href="https://github.com/byan33372-rgb/UnipusAI-Helper-Multi/releases"><img alt="Userscript" src="https://img.shields.io/badge/userscript-v1.0.0--rc.12-007AFF"></a>
   <a href="https://github.com/byan33372-rgb/UnipusAI-Helper-Multi/blob/main/LICENSE"><img alt="License" src="https://img.shields.io/badge/license-AGPLv3-blue.svg"></a>
   <img alt="Release 下载量" src="https://img.shields.io/github/downloads/byan33372-rgb/UnipusAI-Helper-Multi/total?label=Release%20%E4%B8%8B%E8%BD%BD%E9%87%8F&color=brightgreen">
   <img alt="jsDelivr 加载量" src="https://img.shields.io/jsdelivr/gh/hy/byan33372-rgb/UnipusAI-Helper-Multi?label=jsDelivr%20%E5%8A%A0%E8%BD%BD%E9%87%8F&color=blue">
@@ -179,6 +179,7 @@ Edge / Chrome 首次使用需打开 `edge://extensions/`（或 `chrome://extensi
 - **学习通只读适配**（rc.7）：识别 `chaoxing.com` 登录/课程/练习页；课程章节位于 `#frame_content-zj` iframe，新增 postMessage 桥读取章节列表（真实页面实测 65 项任务）；练习页递归读取同源 iframe 中的 `.TiMu` 题目，统计单选/多选/判断题量，已提交页面返回 `already_done`、不重复作答。**学习通暂不支持自动作答/提交**。
 - **知到 AI 智慧课程适配**（rc.8）：识别 `ai-smart-course-student-pro.zhihuishu.com/learnPage/*`「知识模块/知识单元 + 播放器」混合页为目录页；资源叶子扫描支持折叠单元、「必学 N/M」进度、完成勾与跨单元同名叶子；叶子点击打开支持深链恢复；AI 学伴欢迎语作为账号名信号；真实页面实测 56 项任务。
 - **播放保障与续跑**（rc.9–rc.10）：视频起播看门狗（`play()` 被拒 → 播放按钮点击 → 静音代播升级链）、防暂停自动恢复、用户主动暂停识别、media error 重试与视频元素重建接管；深链任务页（AI 课程点击叶子整页重载）批量自动续跑；工作台宿主被页面重渲摘掉后自动重挂；混合目录页存在可见播放器时「处理当前页 / 仅挂当前页」同样可用（真机验证 773s 视频 4 倍速播放至完成）；懒加载视频资源发现等待与同 URL 深链重载的任务页续跑（多视频批量连播真机验证）。
+- **跨界面跳转存活**（rc.11–rc.12）：批量连播中点击叶子/小节整页重载后自动续跑（深链与同 URL 混合任务页两条路径）；`@match` 补全 `polymas.com`（AI 教学中心 / 智能体课程），配合 documentElement 层工作台宿主、断开守护与脚本管理器自动重注入，跨平台界面跳转不再丢工作台。
 
 > [!NOTE]
 > 雨课堂/知到/学习通的目录与答题页选择器已按公开参考项目与真实已登录页面校准；学习通已完成
