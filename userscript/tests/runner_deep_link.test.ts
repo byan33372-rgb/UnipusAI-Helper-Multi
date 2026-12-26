@@ -14,6 +14,7 @@ import { resetGmMemoryForTest, setGmAdapterForTest } from '../src/core/gm';
 import { DEFAULT_CONFIG } from '../src/core/config';
 import { AppRunner } from '../src/engine/runner';
 import { WorkbenchUI } from '../src/ui/workbench';
+import { zhidaoPlatform } from '../src/platforms/zhidao';
 import type { PageKind } from '../src/browser/playerDetect';
 import type { CatalogTask } from '../src/types/models';
 import type { PlatformAdapter, PlatformPageKind } from '../src/platforms/types';
@@ -131,6 +132,29 @@ describe('深链任务页批量续跑', () => {
     expect(active).not.toHaveBeenCalled();
     runner.dispose();
   });
+
+  it('continues the active task on a same-URL hybrid media page instead of re-clicking from the directory', async () => {
+    // 同 URL 重载 + 屏内有视频（AI 课程活动叶子点击不换位）：按任务页续跑，不回目录重挑
+    const { win, doc } = createWindow(
+      '<video src="https://wsvideo.example.com/a.mp4"></video>',
+      AI_COURSE_DIR,
+    );
+    const runner = new AppRunner({
+      win,
+      doc,
+      config: { ...DEFAULT_CONFIG },
+      platform: zhidaoCatalogPlatform(),
+    });
+    seedBatch(runner, AI_COURSE_DIR);
+    const active = vi.spyOn(runner as never, '_runActiveBatchTask' as never).mockResolvedValue(undefined);
+    const resume = vi.spyOn(runner as never, '_resumeFromDirectory' as never).mockResolvedValue(undefined);
+
+    await runner.onPageReady();
+
+    expect(active).toHaveBeenCalledTimes(1);
+    expect(resume).not.toHaveBeenCalled();
+    runner.dispose();
+  });
 });
 
 describe('工作台宿主断开守护', () => {
@@ -202,4 +226,25 @@ describe('混合目录页「处理当前页」门禁', () => {
     expect(result.error).toContain('处理当前页');
     runner.dispose();
   });
-});
+
+
+describe('懒加载媒体题型重推', () => {
+  it('waits for a late-mounted video and plays it instead of skipping', async () => {
+    // AI 课程资源面板懒加载：<video> 晚于处理时刻进 DOM，应等待重推为 video 并播放
+    const { win, doc } = createWindow('<div id="slot"></div>', AI_COURSE_DIR);
+    const video = doc.createElement('video');
+    video.setAttribute('src', 'https://wsvideo.example.com/a.mp4');
+    setTimeout(() => {
+      doc.getElementById('slot')!.appendChild(video);
+      setTimeout(() => video.dispatchEvent(new win.Event('ended')), 900);
+    }, 1000);
+    const logger = { info: () => {}, warn: () => {}, error: () => {}, log: () => {}, debug: () => {} };
+    const result = await (zhidaoPlatform.solveCurrentPage as any)({
+      doc,
+      win,
+      task: null,
+      logger,
+    });
+    expect(result.outcome).toBe('done');
+  }, 15_000);
+});});

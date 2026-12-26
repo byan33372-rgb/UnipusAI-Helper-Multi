@@ -138,4 +138,18 @@ describe('media playback guards', () => {
     expect(result.reason).toContain('媒体播放失败');
     expect(load).toHaveBeenCalledTimes(1);
   }, 10_000);
+
+  it('waits for lazily mounted media before giving up', async () => {
+    // AI 课程资源面板懒加载：视频元素晚于处理时刻进 DOM，发现窗口内应等到它
+    const { win, doc } = createWindow('<div id="slot"></div>', 'https://www.yuketang.cn/web/video/1');
+    const done = playMediaToEnd(doc, { win, pollMs: 200, mediaFindTimeoutMs: 4000 });
+    setTimeout(() => {
+      const video = doc.createElement('video');
+      video.setAttribute('src', 'https://cdn.example.com/late.mp4');
+      doc.getElementById('slot')!.appendChild(video);
+      setTimeout(() => video.dispatchEvent(new win.Event('ended')), 900);
+    }, 1000);
+    const result = await done;
+    expect(result.ok).toBe(true);
+  }, 10_000);
 });

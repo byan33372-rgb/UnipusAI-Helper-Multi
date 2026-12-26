@@ -275,7 +275,18 @@ export function createLinkPlatform(config: LinkPlatformConfig): PlatformAdapter 
           reason: `${config.displayName}：检测到考试页，已跳过自动作答`,
         };
       }
-      const kind = context.task?.task_kind ?? inferTaskKind(context.doc ?? null, context.win ?? null);
+      let kind = context.task?.task_kind ?? inferTaskKind(context.doc ?? null, context.win ?? null);
+      if (kind === 'unknown') {
+        // 懒加载媒体（智慧树 AI 课程资源面板晚于页面就绪挂载 <video>）：
+        // 最多等 8 秒等媒体出现再重推题型，避免误判「未识别的任务类型」跳过。
+        const deadline = Date.now() + 8000;
+        while (Date.now() < deadline) {
+          if (context.signal?.aborted) break;
+          await new Promise((resolve) => setTimeout(resolve, 500));
+          kind = inferTaskKind(context.doc ?? null, context.win ?? null);
+          if (kind !== 'unknown') break;
+        }
+      }
       if (kind === 'video') {
         const result = await playMediaToEnd(context.doc ?? null, {
           win: context.win,

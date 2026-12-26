@@ -27,6 +27,11 @@ export interface PlayMediaOptions {
   pollMs?: number;
   /** 起播看门狗 / 防暂停 / 用户暂停识别 / 错误重试总开关（默认开启）。 */
   guards?: boolean;
+  /**
+   * 媒体元素发现等待窗口（ms）：AI 课程等平台视频资源懒加载，
+   * 处理时刻 `<video>` 可能尚未进 DOM。默认 10000；0 表示只发现一次。
+   */
+  mediaFindTimeoutMs?: number;
 }
 
 export interface PlayMediaResult {
@@ -227,6 +232,16 @@ export async function playMediaToEnd(
 ): Promise<PlayMediaResult> {
   const win = options.win ?? doc?.defaultView ?? null;
   let media = visibleMedia(doc, win);
+  if (!media) {
+    // 懒加载媒体（AI 课程资源面板晚于页面就绪挂载）：在发现窗口内轮询等待
+    const findTimeoutMs = Math.max(0, Math.trunc(options.mediaFindTimeoutMs ?? 10_000));
+    const deadline = Date.now() + findTimeoutMs;
+    while (!media && Date.now() < deadline) {
+      if (options.signal?.aborted) return { ok: false, reason: '已停止' };
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      media = visibleMedia(doc, win);
+    }
+  }
   if (!media) return { ok: false, reason: '未找到可播放的视频/音频' };
   if (options.signal?.aborted) return { ok: false, reason: '已停止', media };
 

@@ -275,7 +275,7 @@ describe('media playback helper', () => {
 
   it('fails clearly when no playable media exists', async () => {
     const { win, doc } = createWindow('<div></div>', 'https://www.yuketang.cn/web/video/1');
-    const result = await playMediaToEnd(doc, { win });
+    const result = await playMediaToEnd(doc, { win, mediaFindTimeoutMs: 300 });
     expect(result.ok).toBe(false);
     expect(result.reason).toContain('未找到');
   });
