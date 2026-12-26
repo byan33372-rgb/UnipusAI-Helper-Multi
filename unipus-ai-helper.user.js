@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UnipusAI-Helper (U校园 AI 版全功能助手)
 // @namespace    https://github.com/byan33372-rgb/UnipusAI-Helper-Multi
-// @version      1.0.0-rc.12
+// @version      1.0.0-rc.13
 // @description  U 校园 AI 版自动化学习助手（多平台适配：U校园/雨课堂/知到）：支持双代播放器(course-v2/v3)、官方答案接口、OpenAI 兼容大模型、全题型自动作答、虚拟麦克风口语注入、学习时长模式与悬浮工作台。
 // @author       byan33372-rgb
 // @copyright    YSJohnson contributors (AGPL-3.0); independent build maintained by byan33372-rgb
@@ -25796,7 +25796,7 @@ ${q.text}`;
   }
   function defaultVersion() {
     try {
-      return true ? "1.0.0-rc.12" : "1.0.0-rc.1";
+      return true ? "1.0.0-rc.13" : "1.0.0-rc.1";
     } catch {
       return "1.0.0-rc.1";
     }
@@ -27488,8 +27488,8 @@ ${q.text}`;
         }
       }
       if (!owned) {
-        for (let attempt = 0; attempt < 2 && !owned; attempt += 1) {
-          await this._sleepFn(250);
+        for (let attempt = 0; attempt < 10 && !owned; attempt += 1) {
+          await this._sleepFn(2e3);
           if (this._disposed) return;
           this._session.load();
           if (!this._session.running) {
@@ -28280,11 +28280,34 @@ ${q.text}`;
           this._stopHeartbeat();
           return;
         }
+        this._syncSessionFromDisk();
         if (!this._session.touchOwnership(this.tabId)) {
           this._logger.warn("批量执行权已转移到其他标签页，本页停止自动续跑");
           this._stopHeartbeat();
         }
       }, this._heartbeatMs);
+    }
+    /**
+     * 心跳拍从盘上同步会话：多标签页同时重注入后各自持有启动时的内存快照
+     * （run / owner / completed 会互相脱节），每拍比对 updatedAt；其他标签页写入
+     * （释放执行权、记完成、停止会话）时采纳并通知，避免「需要检查」假死与旧态续跑。
+     */
+    _syncSessionFromDisk() {
+      try {
+        const before = {
+          updatedAt: this._session.state.updatedAt,
+          running: this._session.state.running,
+          owner: this._session.state.ownerTabId,
+          completed: this._session.state.completedCount
+        };
+        this._session.load();
+        const after = this._session.state;
+        if (before.updatedAt !== after.updatedAt && (before.running !== after.running || before.owner !== after.ownerTabId || before.completed !== after.completedCount)) {
+          this._logger.info("检测到其他标签页更新了会话状态，本页已同步");
+          this.notify();
+        }
+      } catch {
+      }
     }
     _stopHeartbeat() {
       if (this._heartbeatTimer !== null) {
@@ -31453,6 +31476,32 @@ ${q.text}`;
     if (kind === "task") return "player_v2";
     return "other";
   }
+  async function expandCollapsedHeaders(doc, win, config) {
+    const conf = config.preScanExpand;
+    if (!doc || !conf) return;
+    const rounds = Math.max(1, Math.trunc(conf.rounds ?? 2));
+    const settleMs = Math.max(100, Math.trunc(conf.settleMs ?? 300));
+    for (let round = 0; round < rounds; round += 1) {
+      let headers;
+      try {
+        headers = [...doc.querySelectorAll(conf.selector)];
+      } catch {
+        return;
+      }
+      const collapsed = headers.filter((header) => {
+        const item = header.closest(".el-collapse-item") ?? header.parentElement;
+        return item !== null && !item.classList.contains("is-active");
+      });
+      if (!collapsed.length) return;
+      for (const header of collapsed) {
+        try {
+          safeClick(header, win);
+        } catch {
+        }
+      }
+      await new Promise((resolve) => setTimeout(resolve, settleMs));
+    }
+  }
   function inferTaskKind(doc, win) {
     if (!doc) return "unknown";
     const resolved = resolveQuizDocument(doc, win) ?? doc;
@@ -31520,7 +31569,9 @@ ${q.text}`;
       },
       async scanTasks(options) {
         const win = options.win ?? options.doc?.defaultView ?? null;
-        return scanCatalogCards(options.doc ?? null, config.id, profile, win, currentHref4(win));
+        const doc = options.doc ?? null;
+        await expandCollapsedHeaders(doc, win, config);
+        return scanCatalogCards(doc, config.id, profile, win, currentHref4(win));
       },
       async openTask(task, context) {
         if (context.signal?.aborted) return "skipped";
@@ -31534,6 +31585,7 @@ ${q.text}`;
           safeClick(element, context.win);
           return "opened";
         }
+        await expandCollapsedHeaders(context.doc ?? null, context.win ?? null, config);
         const fresh = scanCatalogCards(
           context.doc ?? null,
           config.id,
@@ -31779,6 +31831,12 @@ ${q.text}`;
     ],
     // 未展开的知识单元里叶子是隐藏节点，但点击仍会加载资源：扫描时放开可见性
     clickOnlyHiddenSelectors: [".section-item-collapse-info"],
+    // 知识模块/单元树懒挂载：扫描/重定位前展开折叠头（多轮：模块头→单元头）
+    preScanExpand: {
+      selector: ".el-collapse-item__header",
+      rounds: 3,
+      settleMs: 350
+    },
     titleSelectors: [
       // AI 智慧课程：单元/模块头在前（unitOf 也复用这组选择器），叶子标题 .title-text 在后
       ".sub-theme-name",
@@ -37401,7 +37459,7 @@ ${q.text}`;
   // src/index.ts
   var VERSION = (() => {
     try {
-      return true ? "1.0.0-rc.12" : "1.0.0-rc.1";
+      return true ? "1.0.0-rc.13" : "1.0.0-rc.1";
     } catch {
       return "1.0.0-rc.1";
     }
