@@ -822,6 +822,8 @@ export class AppRunner {
 
   private _abort: AbortController | null = null;
   private _heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+  /** 空闲会话同步定时器（心跳未跑时每 10s 从盘上同步）。 */
+  private _idleSyncTimer: ReturnType<typeof setInterval> | null = null;
   private _relayTimer: ReturnType<typeof setInterval> | null = null;
   private _relayBusy = false;
   private _retryNavigationPending = false;
@@ -951,6 +953,12 @@ export class AppRunner {
     if (!options.session) this._session.load();
     // 任务页的「排除不计分」是会话态；把它回写到 config，保证设置页展示一致
     this._config.exclude_ungraded = this._session.state.excludeUngraded;
+    // 空闲（心跳未跑）时每 10s 从盘上同步会话：多标签页重注入后空闲态的
+    // run/owner/completed 脱节不会再停留在启动快照上。
+    this._idleSyncTimer = setInterval(() => {
+      if (this._disposed || this._heartbeatTimer !== null) return;
+      this._syncSessionFromDisk();
+    }, 10_000);
 
     this._logger =
       options.logger ??
@@ -3290,6 +3298,10 @@ export class AppRunner {
     this._flushPendingStudyTime();
     this._stopHeartbeat();
     this._stopRelay();
+    if (this._idleSyncTimer !== null) {
+      clearInterval(this._idleSyncTimer);
+      this._idleSyncTimer = null;
+    }
     // P1-3：页面卸载/跳转前恢复原始事件监听（小程序/表单校验需要 blur）。
     setBackgroundGuardEventAllowance(this._win, true);
     if (this._session.mode === 'quick' && !this._session.state.study) {

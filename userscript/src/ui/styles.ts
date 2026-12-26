@@ -27,7 +27,7 @@ export const WORKBENCH_STYLES = String.raw`
   --spring: cubic-bezier(.2, .85, .25, 1.12);
   position: fixed;
   letter-spacing: 0;
-  z-index: 2147483640;
+  z-index: 2147483647;
   top: 72px;
   left: 16px;
   font-family: -apple-system, BlinkMacSystemFont, "HarmonyOS Sans SC", "HarmonyOS Sans",

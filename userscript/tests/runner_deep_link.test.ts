@@ -183,6 +183,24 @@ describe('工作台宿主断开守护', () => {
     ui.destroy();
     runner.dispose();
   });
+
+  it('pulls the host back to documentElement when the page reparents it', () => {
+    // AI 课程页 Vue 把游离节点搬进带 transform/filter 的容器：宿主跟随陷入
+    // 低层叠上下文被页面内容压住；守护每拍拉回根层。
+    const { win, doc, runner } = setupRunner('https://www.yuketang.cn/web/course-list');
+    const ui = new WorkbenchUI({ runner, win, doc });
+    const host = ui.host!;
+    const wrapper = doc.createElement('div');
+    doc.body.appendChild(wrapper);
+    wrapper.appendChild(host);
+    expect(host.parentElement).toBe(wrapper);
+
+    (ui as never as { _guardHost(): void })._guardHost();
+    expect(host.parentElement).toBe(doc.documentElement);
+
+    ui.destroy();
+    runner.dispose();
+  });
 });
 
 describe('混合目录页「处理当前页」门禁', () => {
@@ -226,7 +244,7 @@ describe('混合目录页「处理当前页」门禁', () => {
     expect(result.error).toContain('处理当前页');
     runner.dispose();
   });
-
+});
 
 describe('懒加载媒体题型重推', () => {
   it('waits for a late-mounted video and plays it instead of skipping', async () => {
@@ -247,4 +265,4 @@ describe('懒加载媒体题型重推', () => {
     });
     expect(result.outcome).toBe('done');
   }, 15_000);
-});});
+});

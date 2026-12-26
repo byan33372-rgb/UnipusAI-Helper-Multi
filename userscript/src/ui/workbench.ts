@@ -658,16 +658,24 @@ export class WorkbenchUI {
     this._mounted = false;
   }
 
-  /** 宿主被页面重渲摘掉后重新挂回 documentElement（工作台实例仍存活，无需重建）。 */
+  /** 宿主被页面重渲摘掉、或 Vue 把游离节点搬进带 transform/filter 的容器后拉回根层。 */
   private _guardHost(): void {
     const host = this._host;
     const doc = this._doc;
-    if (!host || !doc || host.isConnected) return;
+    if (!host || !doc) return;
+    const root = doc.documentElement;
+    if (host.isConnected && host.parentElement === root) return;
+    const wasDetached = !host.isConnected;
     try {
-      doc.documentElement.appendChild(host);
+      root.appendChild(host);
       const logger = (this._runner as { logger?: { log?: (message: string, level?: string) => void } })
         .logger;
-      logger?.log?.('工作台宿主被页面重渲移除，已自动重挂', 'debug');
+      logger?.log?.(
+        wasDetached
+          ? '工作台宿主被页面重渲移除，已自动重挂'
+          : '工作台宿主被页面搬离根层，已拉回 documentElement',
+        'debug',
+      );
     } catch {
       // ignore
     }

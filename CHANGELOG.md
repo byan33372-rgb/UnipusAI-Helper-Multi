@@ -4,6 +4,17 @@
 
 ---
 
+## Userscript v1.0.0-rc.14（2026-12-27）
+
+Tabbit Browser（Violentmonkey）端到端测试反馈：工作台层叠守护 + 空闲会话同步：
+
+- `[fix]` 工作台被页面压住：AI 课程页 Vue 把 documentElement 内的游离节点搬进自己的容器（带 transform/filter），工作台宿主跟随陷入低层叠上下文，被资源列/播放器覆盖（工作台在但看不见）；宿主守护每拍检查 `parentElement === documentElement`，被搬走时拉回根层；宿主 z-index 提至 2147483647
+- `[fix]` 空闲会话同步：心跳未跑时每 10s 从盘上同步，多标签页空闲态 run/owner/completed 脱节不再停留在启动快照
+- `[test]` 守护 reparent 回归 1 项；runner_deep_link describe 层级归位；全量 `npm run check` 891/891 通过（18 个测试文件）
+- `[chore]` Tabbit 真机端到端：rc.13 部署（VM 重装按钮）、preScanExpand 22→24 折叠头全展开/58 任务、批量链（done 混合跳过→打开→重载→深链续跑→文档叶跳过→全部处理完成）、工作台层叠根因真机定位
+
+---
+
 ## Userscript v1.0.0-rc.13（2026-12-27）
 
 Tabbit Browser（Violentmonkey）真机监测诊断与多标签页批量修复：
