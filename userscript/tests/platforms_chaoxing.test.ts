@@ -64,13 +64,13 @@ describe('chaoxing page mapping', () => {
 describe('chaoxing login state', () => {
   it('uses chaoxing cookies and visible user name', () => {
     const { win, doc } = createWindow(
-      '<div class="userinfo">刘斌</div>',
+      '<div class="userinfo">测试同学</div>',
       'https://i.mooc.chaoxing.com/space/index?t=1',
     );
     win.document.cookie = '_uid=123; UID=abc; fid=1; uf=2; cx_p_token=x; xxtenc=y';
     const state = chaoxingPlatform.readLoginState(win, doc);
     expect(state.loggedIn).toBe(true);
-    expect(state.accountLabel).toBe('刘斌');
+    expect(state.accountLabel).toBe('测试同学');
   });
 });
 

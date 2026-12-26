@@ -237,13 +237,13 @@ describe('登录态探测校准', () => {
     win.document.cookie = 'csrftoken=abc; university_id=42';
     win.localStorage.setItem(
       'user_profile',
-      JSON.stringify({ name: '刘斌', nickname: '超ss级的美味鲜虾脆饼' }),
+      JSON.stringify({ name: '测试同学', nickname: '测试昵称' }),
     );
     win.localStorage.setItem('UserID', '123456');
     win.localStorage.setItem('Auth', 'x'.repeat(36));
     const state = yuketangPlatform.readLoginState(win, doc);
     expect(state.loggedIn).toBe(true);
-    expect(state.accountLabel).toBe('刘斌');
+    expect(state.accountLabel).toBe('测试同学');
   });
 
   it('never uses credential storage or generic nav text as account label', () => {
