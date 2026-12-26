@@ -379,6 +379,8 @@ export class WorkbenchUI {
   private _tasksBusy = false;
   private _toastTimer: ReturnType<typeof setTimeout> | null = null;
   private _dragCleanup: (() => void) | null = null;
+  /** 宿主断开守护：页面 SPA 重渲把 host 从 document 摘掉后自动重挂。 */
+  private _guardTimer: number | null = null;
 
   /** 上一帧是否处于任务执行态（`run` / `quick`），用于自动切换 Tab。 */
   private _wasExecutingTask = false;
@@ -483,6 +485,8 @@ export class WorkbenchUI {
     if (!this._snapshot) this._render(this._runner.snapshot());
     win.addEventListener('resize', this._onResize);
     this._clampPosition();
+    // 宿主断开守护（借鉴自动连播 guardFloat）：SPA 重渲/框架重建把 host 摘掉后重挂
+    this._guardTimer = win.setInterval(() => this._guardHost(), 2500);
   }
 
   get mounted(): boolean {
@@ -641,6 +645,10 @@ export class WorkbenchUI {
       clearTimeout(this._toastTimer);
       this._toastTimer = null;
     }
+    if (this._guardTimer !== null) {
+      clearInterval(this._guardTimer);
+      this._guardTimer = null;
+    }
     this._unsubscribe?.();
     this._unsubscribe = null;
     this._host?.remove();
@@ -648,6 +656,21 @@ export class WorkbenchUI {
     this._shadow = null;
     this._panel = null;
     this._mounted = false;
+  }
+
+  /** 宿主被页面重渲摘掉后重新挂回 documentElement（工作台实例仍存活，无需重建）。 */
+  private _guardHost(): void {
+    const host = this._host;
+    const doc = this._doc;
+    if (!host || !doc || host.isConnected) return;
+    try {
+      doc.documentElement.appendChild(host);
+      const logger = (this._runner as { logger?: { log?: (message: string, level?: string) => void } })
+        .logger;
+      logger?.log?.('工作台宿主被页面重渲移除，已自动重挂', 'debug');
+    } catch {
+      // ignore
+    }
   }
 
   // ----------------------------------------------------------------------- //

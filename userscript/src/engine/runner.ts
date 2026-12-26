@@ -1471,6 +1471,21 @@ export class AppRunner {
           }
           return;
         }
+        // 深链任务页：智慧树 AI 课程这类平台点击叶子/小节后整页重载，混合目录页
+        // 规则下仍被判为目录。URL 已偏离目录 URL 且有活动任务时按任务页续跑——
+        // 否则 `_resumeFromDirectory` 会回目录 DOM 重挑任务，把刚打开的这项跳过。
+        const batchState = this._session.state;
+        const batchHref = currentHref(this._win);
+        if (
+          batchState.activeTaskId &&
+          batchState.directoryUrl &&
+          batchHref !== batchState.directoryUrl &&
+          !this._ownedByOtherTab()
+        ) {
+          this._logger.info('URL 已偏离目录 URL（深链任务页），继续当前批量任务');
+          await this._runActiveBatchTask();
+          return;
+        }
         // P0-4：跳回目录的播放器标签页与原目录页可能同时存在。若执行权已在别的
         // 标签页手上，本页只渲染最新状态，不抢锁、不启重复接力。
         if (this._ownedByOtherTab()) {
