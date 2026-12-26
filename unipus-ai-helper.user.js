@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UnipusAI-Helper (U校园 AI 版全功能助手)
 // @namespace    https://github.com/byan33372-rgb/UnipusAI-Helper-Multi
-// @version      1.0.0-rc.7
+// @version      1.0.0-rc.8
 // @description  U 校园 AI 版自动化学习助手（多平台适配：U校园/雨课堂/知到）：支持双代播放器(course-v2/v3)、官方答案接口、OpenAI 兼容大模型、全题型自动作答、虚拟麦克风口语注入、学习时长模式与悬浮工作台。
 // @author       byan33372-rgb
 // @copyright    YSJohnson contributors (AGPL-3.0); independent build maintained by byan33372-rgb
@@ -25443,7 +25443,7 @@ ${q.text}`;
   }
   function defaultVersion() {
     try {
-      return true ? "1.0.0-rc.7" : "1.0.0-rc.1";
+      return true ? "1.0.0-rc.8" : "1.0.0-rc.1";
     } catch {
       return "1.0.0-rc.1";
     }
@@ -28991,6 +28991,8 @@ ${q.text}`;
     ".icon-finish",
     ".finished-icon",
     ".finish-icon",
+    // 智慧树 AI 智慧课程的叶子完成勾（.collapse-info-progress > .checked-img > img）
+    ".checked-img",
     '[class*="yuanquangou"]',
     'i[class*="finish"], i[class*="done"], i[class*="complete"]',
     'span[class*="finish"], span[class*="done"], span[class*="complete"]'
@@ -29059,7 +29061,7 @@ ${q.text}`;
     }
     return { status: "unknown", statusText: "" };
   }
-  function statusFromCard(node, statusSource, win) {
+  function statusFromCard(node, statusSource, win, allowHidden = false) {
     const byText = statusFromText(statusSource);
     if (byText.status !== "unknown") return byText;
     for (const bar of safeQueryAll(node, '[role="progressbar"][aria-valuenow], [aria-valuenow]')) {
@@ -29073,12 +29075,12 @@ ${q.text}`;
       return { status: "todo", statusText: rounded };
     }
     for (const selector of FINISH_ICON_SELECTORS) {
-      if (safeQueryAll(node, selector).some((el) => isReallyVisible(el, win))) {
+      if (safeQueryAll(node, selector).some((el) => allowHidden || isReallyVisible(el, win))) {
         return { status: "done", statusText: "已完成" };
       }
     }
     for (const selector of LOCK_ICON_SELECTORS) {
-      if (safeQueryAll(node, selector).some((el) => isReallyVisible(el, win))) {
+      if (safeQueryAll(node, selector).some((el) => allowHidden || isReallyVisible(el, win))) {
         return { status: "todo", statusText: "未解锁" };
       }
     }
@@ -29179,18 +29181,18 @@ ${q.text}`;
     '[class*="section"]'
   ];
   var NAV_TEXT_RE = /^(?:首页|登录|注册|个人中心|设置|帮助|客服|下载|APP|返回|上一页|下一页|更多|全部课程)$/i;
-  function titleOf(node, selectors, win) {
+  function titleOf(node, selectors, win, allowHidden = false) {
     for (const selector of selectors) {
       for (const element of safeQueryAll(node, selector)) {
         if (element === node) continue;
-        if (!isReallyVisible(element, win)) continue;
+        if (!allowHidden && !isReallyVisible(element, win)) continue;
         const text = compactText3(element);
         if (text.length >= 2 && text.length <= 160) return text;
       }
     }
     return compactText3(node).slice(0, 160);
   }
-  function unitOf(node, selectors, win) {
+  function unitOf(node, selectors, win, titleSelectors, allowHidden = false) {
     for (const attr5 of ["data-unit", "data-unit-name", "data-chapter", "data-section"]) {
       const value = String(node.getAttribute(attr5) ?? "").replace(/\s+/g, " ").trim();
       if (value) return value.slice(0, 80);
@@ -29199,7 +29201,12 @@ ${q.text}`;
     for (let depth = 0; current && depth < 5; depth += 1) {
       for (const selector of selectors) {
         if (!current.matches(selector)) continue;
-        const text = titleOf(current, DEFAULT_TITLE_SELECTORS, win);
+        const text = titleOf(
+          current,
+          titleSelectors ?? DEFAULT_TITLE_SELECTORS,
+          win,
+          allowHidden
+        );
         if (text && text !== compactText3(node)) return text.slice(0, 80);
       }
       current = current.parentElement;
@@ -29226,8 +29233,9 @@ ${q.text}`;
         byKey.set(candidate.key, candidate);
       }
     };
-    const addNode = (node, allowNoHref) => {
-      if (!isReallyVisible(node, win)) return;
+    const hiddenAllowed = (node) => Boolean(profile.clickOnlyHiddenSelectors?.some((selector) => node.matches(selector)));
+    const addNode = (node, allowNoHref, allowHidden = false) => {
+      if (!allowHidden && !isReallyVisible(node, win)) return;
       const fullText = compactText3(node);
       if (!fullText || fullText.length > 500) return;
       const href = hrefOf(node, base);
@@ -29238,10 +29246,14 @@ ${q.text}`;
       } else if (!allowNoHref) {
         return;
       }
-      const title = titleOf(node, titleSelectors, win);
+      const title = titleOf(node, titleSelectors, win, allowHidden);
       if (!title || NAV_TEXT_RE.test(title)) return;
-      const key = href ? `href:${href}` : `click:${clickKeyOf(node, title)}`;
-      accept({ node, href, key, title, textLength: fullText.length });
+      let key = href ? `href:${href}` : `click:${clickKeyOf(node, title)}`;
+      if (!href) {
+        const unit = unitOf(node, unitSelectors, win, titleSelectors, allowHidden);
+        if (unit) key += `@${unit.slice(0, 40)}`;
+      }
+      accept({ node, href, key, title, textLength: fullText.length, allowHidden });
     };
     for (const selector of profile.selectors) {
       for (const node of safeQueryAll(doc, selector)) addNode(node, false);
@@ -29251,7 +29263,7 @@ ${q.text}`;
       const clickNodes = [];
       for (const selector of profile.clickOnlySelectors) {
         for (const node of safeQueryAll(doc, selector)) {
-          if (isReallyVisible(node, win)) clickNodes.push(node);
+          if (isReallyVisible(node, win) || hiddenAllowed(node)) clickNodes.push(node);
         }
       }
       const innermost = clickNodes.filter(
@@ -29259,17 +29271,18 @@ ${q.text}`;
       );
       for (const node of innermost) {
         if (ordered.length >= maxTasks) break;
-        addNode(node, true);
+        addNode(node, true, hiddenAllowed(node));
       }
     }
-    return ordered.slice(0, maxTasks).map(({ node, href, key, title }, index) => {
+    return ordered.slice(0, maxTasks).map(({ node, href, key, title, allowHidden }, index) => {
       const statusSource = statusSelectors.map((selector) => compactText3(node.querySelector(selector))).filter(Boolean).join(" ");
       const { status, statusText } = statusFromCard(
         node,
         statusSource || compactText3(node),
-        win
+        win,
+        allowHidden
       );
-      const unit = unitOf(node, unitSelectors, win);
+      const unit = unitOf(node, unitSelectors, win, titleSelectors, hiddenAllowed(node));
       const tagText = typeTagOf(node);
       if (tagText.split(/\s+/).some((tag) => NON_TASK_TAG_RE.test(tag))) {
         return null;
@@ -29277,7 +29290,7 @@ ${q.text}`;
       const typeText = tagText ? tagText : safeQueryAll(node, '[class*="type"], [class*="kind"]').map((el) => compactText3(el)).filter((text) => text && text.length <= 24).join(" ");
       let kind = taskKindFromText(`${title} ${typeText}`, href);
       if (kind === "quiz" && EXAM_TEXT_RE.test(`${title} ${typeText}`)) kind = "unknown";
-      if (kind === "unknown" && status === "unknown" && !href && !tagText) {
+      if (kind === "unknown" && status === "unknown" && !href && !tagText && !allowHidden) {
         return null;
       }
       const task = {
@@ -31127,6 +31140,9 @@ ${q.text}`;
     const path = pathOf(href);
     const route = routeOf(href) || path;
     if (config.loginPathRe.test(path) || hasVisiblePasswordForm(doc, win)) return "login";
+    for (const selector of config.hybridCatalogSelectors ?? []) {
+      if (hasVisibleMatch(doc, win, selector)) return "catalog";
+    }
     const resolved = resolveQuizDocument(doc, win) ?? doc;
     const resolvedWin = resolved?.defaultView ?? win;
     if (hasVisibleMatch(resolved, resolvedWin, "video, audio")) return "task";
@@ -31184,6 +31200,7 @@ ${q.text}`;
     const profile = {
       selectors: config.catalogSelectors,
       clickOnlySelectors: config.clickOnlySelectors,
+      clickOnlyHiddenSelectors: config.clickOnlyHiddenSelectors,
       titleSelectors: config.titleSelectors,
       statusSelectors: config.statusSelectors,
       unitSelectors: config.unitSelectors,
@@ -31424,7 +31441,9 @@ ${q.text}`;
       ".user-info",
       ".user-name",
       ".nickname",
-      ".my-name"
+      ".my-name",
+      // AI 智慧课程学习页的 AI 学伴欢迎语（「Hi，姓名」）
+      '[class*="wel-tooltip-title"]'
     ],
     loginPathRe: /\/(?:login|signin|passport|sso|auth|cas)(?:\/|$)/i,
     // 目录/学习页关键字；「study」不单独入内，避免把 videoStudy 任务页误判成目录
@@ -31459,9 +31478,24 @@ ${q.text}`;
       ".clearfix.video",
       '[class*="card-container"]',
       ".chapter-item",
-      ".chapter-content-second"
+      ".chapter-content-second",
+      // AI 智慧课程学习页的资源叶子（知识模块/单元树内）
+      ".section-item-collapse-info"
     ],
+    // 「目录树 + 播放器」混合页：这些标记可见即判目录，不被同屏 video 抢先进成任务页
+    hybridCatalogSelectors: [
+      ".section-item-collapse-info",
+      ".child-info.hasvideo",
+      ".file-item",
+      ".clearfix.video"
+    ],
+    // 未展开的知识单元里叶子是隐藏节点，但点击仍会加载资源：扫描时放开可见性
+    clickOnlyHiddenSelectors: [".section-item-collapse-info"],
     titleSelectors: [
+      // AI 智慧课程：单元/模块头在前（unitOf 也复用这组选择器），叶子标题 .title-text 在后
+      ".sub-theme-name",
+      ".theme-name",
+      ".title-text",
       ".child-name",
       "#lessonOrder",
       ".catalogue_title",
@@ -31491,6 +31525,8 @@ ${q.text}`;
       '[class*="status"]'
     ],
     unitSelectors: [
+      // AI 智慧课程：叶子向上找 .el-collapse-item（单元/模块容器），标题用 .sub-theme-name/.theme-name
+      ".el-collapse-item",
       ".chapter-group",
       ".chapter-name",
       ".section-name",
@@ -37058,7 +37094,7 @@ ${q.text}`;
   // src/index.ts
   var VERSION = (() => {
     try {
-      return true ? "1.0.0-rc.7" : "1.0.0-rc.1";
+      return true ? "1.0.0-rc.8" : "1.0.0-rc.1";
     } catch {
       return "1.0.0-rc.1";
     }
