@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UnipusAI-Helper (U校园 AI 版全功能助手)
 // @namespace    https://github.com/byan33372-rgb/UnipusAI-Helper-Multi
-// @version      1.0.0-rc.10
+// @version      1.0.0-rc.11
 // @description  U 校园 AI 版自动化学习助手（多平台适配：U校园/雨课堂/知到）：支持双代播放器(course-v2/v3)、官方答案接口、OpenAI 兼容大模型、全题型自动作答、虚拟麦克风口语注入、学习时长模式与悬浮工作台。
 // @author       byan33372-rgb
 // @copyright    YSJohnson contributors (AGPL-3.0); independent build maintained by byan33372-rgb
@@ -24649,6 +24649,15 @@ ${q.text}`;
   async function playMediaToEnd(doc, options = {}) {
     const win = options.win ?? doc?.defaultView ?? null;
     let media = visibleMedia(doc, win);
+    if (!media) {
+      const findTimeoutMs = Math.max(0, Math.trunc(options.mediaFindTimeoutMs ?? 1e4));
+      const deadline = Date.now() + findTimeoutMs;
+      while (!media && Date.now() < deadline) {
+        if (options.signal?.aborted) return { ok: false, reason: "已停止" };
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        media = visibleMedia(doc, win);
+      }
+    }
     if (!media) return { ok: false, reason: "未找到可播放的视频/音频" };
     if (options.signal?.aborted) return { ok: false, reason: "已停止", media };
     const guards = options.guards !== false;
@@ -25784,7 +25793,7 @@ ${q.text}`;
   }
   function defaultVersion() {
     try {
-      return true ? "1.0.0-rc.10" : "1.0.0-rc.1";
+      return true ? "1.0.0-rc.11" : "1.0.0-rc.1";
     } catch {
       return "1.0.0-rc.1";
     }
@@ -26648,10 +26657,21 @@ ${q.text}`;
           }
           const batchState = this._session.state;
           const batchHref = currentHref3(this._win);
-          if (batchState.activeTaskId && batchState.directoryUrl && batchHref !== batchState.directoryUrl && !this._ownedByOtherTab()) {
-            this._logger.info("URL 已偏离目录 URL（深链任务页），继续当前批量任务");
-            await this._runActiveBatchTask();
-            return;
+          const batchDrifted = Boolean(batchState.directoryUrl) && batchHref !== batchState.directoryUrl;
+          if (batchState.activeTaskId && batchState.directoryUrl && !this._ownedByOtherTab()) {
+            if (!batchDrifted && !this._isHybridMediaPage()) {
+              const deadline = Date.now() + 5e3;
+              while (Date.now() < deadline && !this._disposed && !this._isHybridMediaPage()) {
+                await this._sleepFn(500);
+              }
+            }
+            if (batchDrifted || this._isHybridMediaPage()) {
+              this._logger.info(
+                batchDrifted ? "URL 已偏离目录 URL（深链任务页），继续当前批量任务" : "屏内有可播放媒体（混合任务页），继续当前批量任务"
+              );
+              await this._runActiveBatchTask();
+              return;
+            }
           }
           if (this._ownedByOtherTab()) {
             this._logger.info("检测到其他标签页持有批量执行权，本页仅同步状态");
@@ -31537,7 +31557,16 @@ ${q.text}`;
             reason: `${config.displayName}：检测到考试页，已跳过自动作答`
           };
         }
-        const kind = context.task?.task_kind ?? inferTaskKind(context.doc ?? null, context.win ?? null);
+        let kind = context.task?.task_kind ?? inferTaskKind(context.doc ?? null, context.win ?? null);
+        if (kind === "unknown") {
+          const deadline = Date.now() + 8e3;
+          while (Date.now() < deadline) {
+            if (context.signal?.aborted) break;
+            await new Promise((resolve) => setTimeout(resolve, 500));
+            kind = inferTaskKind(context.doc ?? null, context.win ?? null);
+            if (kind !== "unknown") break;
+          }
+        }
         if (kind === "video") {
           const result = await playMediaToEnd(context.doc ?? null, {
             win: context.win,
@@ -37369,7 +37398,7 @@ ${q.text}`;
   // src/index.ts
   var VERSION = (() => {
     try {
-      return true ? "1.0.0-rc.10" : "1.0.0-rc.1";
+      return true ? "1.0.0-rc.11" : "1.0.0-rc.1";
     } catch {
       return "1.0.0-rc.1";
     }
