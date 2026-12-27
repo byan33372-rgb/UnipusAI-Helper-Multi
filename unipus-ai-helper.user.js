@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UnipusAI-Helper (U校园 AI 版全功能助手)
 // @namespace    https://github.com/byan33372-rgb/UnipusAI-Helper-Multi
-// @version      1.0.0-rc.14
+// @version      1.0.0-rc.15
 // @description  U 校园 AI 版自动化学习助手（多平台适配：U校园/雨课堂/知到）：支持双代播放器(course-v2/v3)、官方答案接口、OpenAI 兼容大模型、全题型自动作答、虚拟麦克风口语注入、学习时长模式与悬浮工作台。
 // @author       byan33372-rgb
 // @copyright    YSJohnson contributors (AGPL-3.0); independent build maintained by byan33372-rgb
@@ -1263,7 +1263,7 @@
     }
   }
   function sleep(ms, signal) {
-    const delay2 = Math.max(0, Number(ms) || 0);
+    const delay4 = Math.max(0, Number(ms) || 0);
     return new Promise((resolve, reject) => {
       if (signal?.aborted) {
         reject(abortReason(signal));
@@ -1282,7 +1282,7 @@
       timer = setTimeout(() => {
         cleanup();
         resolve();
-      }, delay2);
+      }, delay4);
       signal?.addEventListener("abort", onAbort, { once: true });
     });
   }
@@ -1739,7 +1739,7 @@
     const to = opts.to ?? geometry(target);
     const steps = Math.max(1, Math.trunc(opts.steps ?? 8));
     const usePointer = opts.usePointer !== false;
-    const delay2 = Math.max(0, Math.trunc(opts.delayMs ?? 0));
+    const delay4 = Math.max(0, Math.trunc(opts.delayMs ?? 0));
     const doc = source.ownerDocument ?? resolved?.document ?? null;
     const send = (node, type, point) => {
       if (usePointer) dispatchMouse(node, resolved, `pointer${type}`, point);
@@ -1757,9 +1757,9 @@
         if (usePointer) dispatchMouse(doc, resolved, "pointermove", point);
         dispatchMouse(doc, resolved, "mousemove", point);
       }
-      if (delay2 > 0) {
+      if (delay4 > 0) {
         try {
-          await sleep(delay2, opts.signal);
+          await sleep(delay4, opts.signal);
         } catch {
           return false;
         }
@@ -3569,8 +3569,8 @@ ${xrefOffset}
     const numbered = [...upper.matchAll(/\d+\s*[.、)\]]\s*([A-Z])\b/g)].map((m) => m[1]);
     let candidates = numbered.length ? numbered : [...upper.matchAll(/\b([A-Z])\b/g)].map((m) => m[1]);
     if (candidates.length < valid.length) {
-      for (const chunk of upper.matchAll(/[A-Z]+/g)) {
-        const letters = [...chunk[0]].filter((ch) => validSet.has(ch));
+      for (const chunk2 of upper.matchAll(/[A-Z]+/g)) {
+        const letters = [...chunk2[0]].filter((ch) => validSet.has(ch));
         if (letters.length >= valid.length) {
           candidates = letters;
           break;
@@ -5228,9 +5228,9 @@ ${question?.text ?? ""}`;
         }
       }
       if (attempt < attempts - 1) {
-        const delay2 = RETRY_DELAYS[Math.min(attempt, RETRY_DELAYS.length - 1)];
-        log(`    答案接口请求失败（${lastError}），${delay2.toFixed(0)}s 后重试`);
-        await nap(delay2);
+        const delay4 = RETRY_DELAYS[Math.min(attempt, RETRY_DELAYS.length - 1)];
+        log(`    答案接口请求失败（${lastError}），${delay4.toFixed(0)}s 后重试`);
+        await nap(delay4);
       }
     }
     return { ok: false, code: -1, message: `请求失败：${lastError}` };
@@ -6114,10 +6114,10 @@ ${question?.text ?? ""}`;
         const chunks = [];
         let offset = 0;
         for (const slots of slotCounts) {
-          const chunk = values.slice(offset, offset + slots);
+          const chunk2 = values.slice(offset, offset + slots);
           offset += slots;
-          if (chunk.some((item) => !item.length)) return null;
-          chunks.push(chunk.map((item) => item[0]));
+          if (chunk2.some((item) => !item.length)) return null;
+          chunks.push(chunk2.map((item) => item[0]));
         }
         grouped = chunks;
       }
@@ -7340,8 +7340,8 @@ ${text}
             this._log("   接口拒绝图片，改用纯文本重试");
           }
           if (attempt < retryCount - 1) {
-            const delay2 = 2 ** attempt + this._random();
-            await this._sleep(delay2);
+            const delay4 = 2 ** attempt + this._random();
+            await this._sleep(delay4);
           }
           const message = error instanceof Error ? error.message : String(error);
           this._log(`AI调用失败: ${message.slice(0, 200)}`);
@@ -22498,7 +22498,7 @@ ${q.text}`;
       const values = [];
       for (let start = 1; start <= count; start += 8) {
         const end = Math.min(count, start + 7);
-        const chunk = await this._fillChunkRange(
+        const chunk2 = await this._fillChunkRange(
           question,
           directions,
           start,
@@ -22507,8 +22507,8 @@ ${q.text}`;
           retryHint,
           onlyOnce
         );
-        if (!chunk) return null;
-        const [adjusted] = this.accuracy.applyToBlankList(chunk, {
+        if (!chunk2) return null;
+        const [adjusted] = this.accuracy.applyToBlankList(chunk2, {
           hints: hints.slice(start - 1, end),
           bankedOptions,
           enforceSubmitFloor: false
@@ -25796,7 +25796,7 @@ ${q.text}`;
   }
   function defaultVersion() {
     try {
-      return true ? "1.0.0-rc.14" : "1.0.0-rc.1";
+      return true ? "1.0.0-rc.15" : "1.0.0-rc.1";
     } catch {
       return "1.0.0-rc.1";
     }
@@ -29734,6 +29734,116 @@ ${q.text}`;
     }).filter((task) => Boolean(task));
   }
 
+  // src/platforms/examGuard.ts
+  var EXAM_URL_RE = /(?:^|[/#?&._=-])(?:exam|exams|examination|kaoshi)(?:[/#?&._=-]|$)|(?:answer-exam|stu-exam|doexamination|stuexamweb|exam[-_]?paper|examId|exam_id)/i;
+  var EXAM_TOKEN_RE = /(?:^|[-_])(?:exam|exams|examination|kaoshi)(?:$|[-_]|[A-Z0-9])/;
+  var EXAM_DOM_SELECTOR = [
+    '[class*="exam"]',
+    '[class*="Exam"]',
+    '[class*="EXAM"]',
+    '[class*="kaoshi"]',
+    '[class*="Kaoshi"]',
+    '[id*="exam"]',
+    '[id*="Exam"]',
+    '[id*="kaoshi"]',
+    "[data-exam]",
+    "[data-exam-id]",
+    "[data-exam-paper-id]",
+    "[data-kaoshi]",
+    // examloop（智慧树 AI 课程考试，Tailwind 重写页无任何 exam/kaoshi 类名）：
+    // 题目区与答题卡 tile 是仅有的稳定标记，命中即判考试（见 domLooksLikeExam 强标记）。
+    ".question-area-content",
+    'button[class*="size-[44px]"]'
+  ].join(", ");
+  var EXAM_STRONG_DOM_SELECTOR = '.question-area-content, button[class*="size-[44px]"]';
+  var EXAMLOOP_TILE_GRID_SELECTOR = ".grid.grid-cols-7";
+  var EXAM_SUBMIT_TEXT_RE = /提交试卷/;
+  var EXAM_HAND_IN_RE = /交卷/;
+  var EXAM_STRONG_TEXT_RE = /答题卡/;
+  var EXAM_TIME_TEXT_RE = /剩余时间|考试时间/;
+  var EXAM_WORD_RE = /考试/;
+  function urlLooksLikeExam(href) {
+    const raw = String(href ?? "").trim();
+    if (!raw) return false;
+    let target = raw;
+    try {
+      const url = new URL(raw);
+      target = `${url.pathname}${url.search}${url.hash}`;
+    } catch {
+    }
+    return EXAM_URL_RE.test(target);
+  }
+  function domLooksLikeExam(doc, win) {
+    if (!doc) return false;
+    try {
+      for (const element of doc.querySelectorAll(EXAM_STRONG_DOM_SELECTOR)) {
+        if (!isReallyVisible(element, win)) continue;
+        if (element.matches(".question-area-content")) return true;
+        if (element.matches('button[class*="size-[44px]"]')) {
+          const grid = element.closest?.(EXAMLOOP_TILE_GRID_SELECTOR);
+          if (grid && isReallyVisible(grid, win)) return true;
+        }
+      }
+    } catch {
+    }
+    let candidates;
+    try {
+      candidates = [...doc.querySelectorAll(EXAM_DOM_SELECTOR)];
+    } catch {
+      candidates = [];
+    }
+    for (const element of candidates) {
+      if (!isReallyVisible(element, win)) continue;
+      const tokens2 = [element.id, ...element.classList].filter(Boolean).join(" ");
+      if (tokens2 && EXAM_TOKEN_RE.test(tokens2)) return true;
+      if (element.hasAttribute("data-exam") || element.hasAttribute("data-exam-id") || element.hasAttribute("data-exam-paper-id") || element.hasAttribute("data-kaoshi")) {
+        return true;
+      }
+    }
+    return false;
+  }
+  function bodyVisibleText(doc) {
+    const html = doc.body;
+    try {
+      const inner = html?.innerText;
+      if (typeof inner === "string" && inner) return inner.replace(/\s+/g, " ").trim();
+    } catch {
+    }
+    try {
+      if (html) {
+        const clone = html.cloneNode(true);
+        for (const noise of clone.querySelectorAll("script, style, noscript, template")) {
+          noise.remove();
+        }
+        return String(clone.textContent ?? "").replace(/\s+/g, " ").trim();
+      }
+    } catch {
+    }
+    return compactText3(doc.body);
+  }
+  function textLooksLikeExam(doc) {
+    if (!doc?.body) return false;
+    const text = bodyVisibleText(doc);
+    if (!text) return false;
+    if (EXAM_SUBMIT_TEXT_RE.test(text)) return true;
+    if (EXAM_HAND_IN_RE.test(text) && (EXAM_WORD_RE.test(text) || EXAM_TIME_TEXT_RE.test(text) || EXAM_STRONG_TEXT_RE.test(text))) {
+      return true;
+    }
+    if (EXAM_STRONG_TEXT_RE.test(text) && (EXAM_WORD_RE.test(text) || EXAM_TIME_TEXT_RE.test(text))) {
+      return true;
+    }
+    if (EXAM_WORD_RE.test(text) && EXAM_TIME_TEXT_RE.test(text)) return true;
+    return false;
+  }
+  function isExamPage(doc, win) {
+    const targetDoc = doc ?? null;
+    const targetWin = win ?? targetDoc?.defaultView ?? null;
+    if (urlLooksLikeExam(currentHref4(targetWin))) return true;
+    if (domLooksLikeExam(targetDoc, targetWin)) return true;
+    if (textLooksLikeExam(targetDoc)) return true;
+    return false;
+  }
+
   // src/platforms/login.ts
   var DEFAULT_LOGIN_PATH_RE = /\/(?:login|signin|sign-in|passport|sso|auth)(?:\/|$)/i;
   var ACCOUNT_FIELDS = [
@@ -29862,462 +29972,6 @@ ${q.text}`;
       source: "live",
       updatedAt: now
     };
-  }
-
-  // src/platforms/chaoxing.ts
-  var LOGIN_PATH_RE = /\/login(?:\/|$)|passport2\.chaoxing\.com/i;
-  var TASK_PATH_RE = /\/mycourse\/studentstudy|\/mooc-ans\/work\/|\/work\/|\/exam(?:\/|$)|\/knowledge\//i;
-  var CATALOG_PATH_RE = /\/space\/index|\/mycourse\/stu|\/mycourse\/studentcourse|\/course\//i;
-  var BRIDGE_SOURCE = "unipus-chaoxing";
-  var BRIDGE_TIMEOUT_MS = 1600;
-  function collectReadableDocuments(root) {
-    const result = [];
-    const seen = /* @__PURE__ */ new Set();
-    const walk = (doc, depth) => {
-      if (!doc || seen.has(doc) || depth > 4) return;
-      seen.add(doc);
-      result.push(doc);
-      for (const frame of doc.querySelectorAll("iframe")) {
-        let child = null;
-        try {
-          child = frame.contentDocument;
-        } catch {
-          child = null;
-        }
-        if (child?.body) walk(child, depth + 1);
-      }
-    };
-    walk(root, 0);
-    return result;
-  }
-  function pageKindFrom(win, doc) {
-    if (!doc && !win) return "other";
-    const href = currentHref4(win);
-    const path = pathOf(href);
-    const route = routeOf(href) || path;
-    if (LOGIN_PATH_RE.test(href) || hasVisiblePasswordForm(doc, win)) return "login";
-    if (TASK_PATH_RE.test(route)) return "task";
-    if (CATALOG_PATH_RE.test(route)) return "catalog";
-    const docs = collectReadableDocuments(doc);
-    if (docs.some((item) => item.querySelector(".TiMu, .Zy_TItle"))) return "task";
-    return "other";
-  }
-  function classify(kind) {
-    if (kind === "login") return "sso";
-    if (kind === "catalog") return "ucloud_directory";
-    if (kind === "task") return "player_v2";
-    return "other";
-  }
-  function catalogTitleOf(node) {
-    const anchor = node.querySelector("a.clicktitle") ?? node.querySelector(".catalog_name") ?? node;
-    return compactText3(anchor).replace(/^\s*\d+(?:\.\d+)*\s*[、.．]?\s*/, "").trim();
-  }
-  function taskKindOf(title) {
-    if (/(?:练习|作业|测验|考试|试题)/.test(title)) return "quiz";
-    if (/(?:视频|微课|录播)/.test(title)) return "video";
-    if (/(?:课件|文档|资料|阅读)/.test(title)) return "document";
-    return "unknown";
-  }
-  function findCatalogFrame(doc) {
-    if (!doc) return null;
-    try {
-      return doc.querySelector(
-        'iframe#frame_content-zj, iframe[src*="studentcourse"]'
-      );
-    } catch {
-      return null;
-    }
-  }
-  function scanChaoxingCatalog(doc, win) {
-    if (!doc) return [];
-    const tasks = [];
-    const seen = /* @__PURE__ */ new Set();
-    for (const node of doc.querySelectorAll(".catalog_title, .chapter_item")) {
-      if (!isReallyVisible(node, win ?? doc.defaultView ?? null)) continue;
-      const title = catalogTitleOf(node);
-      if (!title || seen.has(title)) continue;
-      const statusText = compactText3(node.querySelector(".catalog_state, .catalog_task"));
-      const { status } = statusFromText(statusText);
-      const kind = taskKindOf(title);
-      if (kind === "unknown" && status === "unknown") continue;
-      seen.add(title);
-      tasks.push({
-        id: hashTaskId("chaoxing", `title:${title}`),
-        l1_idx: tasks.length,
-        l2_idx: 0,
-        l1_title: title,
-        l2_title: "",
-        display: title,
-        is_l2: false,
-        is_compulsory: true,
-        section: "",
-        status,
-        status_text: statusText,
-        is_scored: null,
-        url: "",
-        task_kind: kind,
-        platform: "chaoxing",
-        _element: node,
-        _directory_url: currentHref4(win)
-      });
-    }
-    return tasks;
-  }
-  function clickChaoxingCatalogTask(doc, win, title) {
-    if (!doc) return false;
-    for (const node of doc.querySelectorAll(".catalog_title, .chapter_item")) {
-      if (catalogTitleOf(node) !== title) continue;
-      safeClick(node.querySelector("a.clicktitle") ?? node, win);
-      return true;
-    }
-    return false;
-  }
-  function serializeChaoxingTasks(tasks) {
-    return tasks.map((task) => ({
-      id: String(task.id ?? ""),
-      title: task.l1_title,
-      status: task.status,
-      kind: task.task_kind ?? "unknown",
-      url: task.url ?? ""
-    }));
-  }
-  function payloadToTask(payload, index, win) {
-    return {
-      id: payload.id || hashTaskId("chaoxing", `title:${payload.title}`),
-      l1_idx: index,
-      l2_idx: 0,
-      l1_title: payload.title,
-      l2_title: "",
-      display: payload.title,
-      is_l2: false,
-      is_compulsory: true,
-      section: "",
-      status: payload.status,
-      status_text: "",
-      is_scored: null,
-      url: payload.url,
-      task_kind: payload.kind,
-      platform: "chaoxing",
-      _element: null,
-      _directory_url: currentHref4(win)
-    };
-  }
-  function requestFromFrame(win, frame, message, responseType, timeoutMs = BRIDGE_TIMEOUT_MS) {
-    return new Promise((resolve) => {
-      const target = frame.contentWindow;
-      if (!win || !target) {
-        resolve(null);
-        return;
-      }
-      const requestId = `${responseType}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-      let timer = null;
-      const cleanup = () => {
-        win.removeEventListener("message", handler);
-        if (timer !== null) {
-          try {
-            win.clearTimeout(timer);
-          } catch {
-          }
-          timer = null;
-        }
-      };
-      const handler = (event) => {
-        if (event.source !== target) return;
-        const data = event.data;
-        if (!data || data.source !== BRIDGE_SOURCE || data.type !== responseType) return;
-        if (data.requestId !== requestId) return;
-        cleanup();
-        resolve(data);
-      };
-      win.addEventListener("message", handler);
-      timer = win.setTimeout(() => {
-        cleanup();
-        resolve(null);
-      }, timeoutMs);
-      try {
-        target.postMessage({ ...message, source: BRIDGE_SOURCE, requestId }, "*");
-      } catch {
-        cleanup();
-        resolve(null);
-      }
-    });
-  }
-  var installedWorkers = /* @__PURE__ */ new WeakSet();
-  function installChaoxingIframeWorker(win, doc) {
-    if (installedWorkers.has(win)) return;
-    installedWorkers.add(win);
-    win.addEventListener("message", (event) => {
-      const data = event.data;
-      if (!data || data.source !== BRIDGE_SOURCE) return;
-      if (event.source !== win.parent) return;
-      const origin = event.origin === "null" ? "*" : event.origin;
-      if (data.type === "scan-catalog") {
-        const tasks = scanChaoxingCatalog(doc, win);
-        win.parent?.postMessage(
-          {
-            source: BRIDGE_SOURCE,
-            type: "catalog-result",
-            requestId: data.requestId,
-            tasks: serializeChaoxingTasks(tasks)
-          },
-          origin
-        );
-        return;
-      }
-      if (data.type === "open-task") {
-        const opened = clickChaoxingCatalogTask(doc, win, String(data.title ?? ""));
-        win.parent?.postMessage(
-          {
-            source: BRIDGE_SOURCE,
-            type: "open-result",
-            requestId: data.requestId,
-            opened
-          },
-          origin
-        );
-      }
-    });
-  }
-  var chaoxingPlatform = {
-    id: "chaoxing",
-    displayName: "学习通",
-    hosts: ["chaoxing.com", "chaoxing.net"],
-    capabilities: {
-      scan: true,
-      study: false,
-      solve: false,
-      loginState: true,
-      supportedTaskKinds: []
-    },
-    classifyPage(win, doc) {
-      return classify(pageKindFrom(win, doc));
-    },
-    pageKind(win, doc) {
-      return pageKindFrom(win, doc);
-    },
-    readLoginState(win, doc) {
-      return readPageLoginState(win, doc, {
-        cookieNames: ["_uid", "UID", "fid", "uf", "cx_p_token", "xxtenc"],
-        storageKeys: [],
-        userSelectors: [".username", ".userinfo", ".user-name", ".name"],
-        loggedInSelectors: [".userinfo", "#userSpace", 'img[alt="头像"]'],
-        loginPathRe: LOGIN_PATH_RE
-      });
-    },
-    catalogUrl(win, doc) {
-      return pageKindFrom(win, doc) === "catalog" ? currentHref4(win) : "";
-    },
-    async scanTasks(options) {
-      const win = options.win ?? null;
-      const docs = collectReadableDocuments(options.doc ?? null);
-      const direct = docs.flatMap((doc) => scanChaoxingCatalog(doc, win ?? doc.defaultView ?? null));
-      if (direct.length) return direct;
-      const frame = findCatalogFrame(options.doc ?? null);
-      if (frame) {
-        const response = await requestFromFrame(
-          win,
-          frame,
-          { type: "scan-catalog" },
-          "catalog-result"
-        );
-        const tasks = response?.tasks ?? [];
-        if (tasks.length) return tasks.map((task, index) => payloadToTask(task, index, win));
-      }
-      return [];
-    },
-    async openTask(task, context) {
-      if (context.signal?.aborted) return "skipped";
-      if (task.url) {
-        context.navigate(task.url);
-        return "opened";
-      }
-      const docs = collectReadableDocuments(context.doc ?? null);
-      for (const doc of docs) {
-        if (clickChaoxingCatalogTask(doc, context.win ?? null, task.l1_title)) return "opened";
-      }
-      const frame = findCatalogFrame(context.doc ?? null);
-      if (frame) {
-        const response = await requestFromFrame(
-          context.win ?? null,
-          frame,
-          { type: "open-task", title: task.l1_title },
-          "open-result",
-          1200
-        );
-        if (response?.opened) return "opened";
-      }
-      if (task._element?.isConnected) {
-        safeClick(task._element, context.win);
-        return "opened";
-      }
-      return "not_opened";
-    },
-    async solveCurrentPage(context) {
-      const docs = collectReadableDocuments(context.doc ?? null);
-      const exerciseDoc = docs.find((item) => item.querySelector(".TiMu")) ?? null;
-      if (!exerciseDoc) {
-        return {
-          outcome: "skipped_unsupported",
-          reason: "学习通：当前页面未识别到题目（仅支持读取章节/练习页）"
-        };
-      }
-      const questions = [...exerciseDoc.querySelectorAll(".TiMu")];
-      let single = 0;
-      let multiple = 0;
-      let judge = 0;
-      let other = 0;
-      for (const question of questions) {
-        const typeText = compactText3(question.querySelector(".newZy_TItle"));
-        if (/单选/.test(typeText)) single += 1;
-        else if (/多选/.test(typeText)) multiple += 1;
-        else if (/判断/.test(typeText)) judge += 1;
-        else other += 1;
-      }
-      const submitted = Boolean(exerciseDoc.querySelector(".myAnswerBx, .correctAnswerBx")) || /查看已批阅|已完成|本次成绩/.test(compactText3(exerciseDoc.body));
-      const summary = `已读取 ${questions.length} 题（单选 ${single} / 多选 ${multiple} / 判断 ${judge}` + (other ? ` / 其他 ${other}` : "") + "）";
-      context.logger?.info?.(`学习通：${summary}${submitted ? "，页面已提交" : ""}`);
-      return {
-        outcome: submitted ? "already_done" : "skipped_unsupported",
-        reason: `学习通：${summary}` + (submitted ? "，页面已提交，不重复作答" : "，当前适配层只读，不自动作答"),
-        question_types: [
-          ...single ? ["single_choice"] : [],
-          ...multiple ? ["multiple_choice"] : [],
-          ...judge ? ["true_false"] : [],
-          ...other ? ["unsupported"] : []
-        ]
-      };
-    }
-  };
-
-  // src/platforms/unipus.ts
-  function pageKindOf(kind) {
-    if (kind === "sso") return "login";
-    if (kind === "ucloud_directory") return "catalog";
-    if (kind === "player_v2" || kind === "player_v3_shell" || kind === "player_v3_frame" || kind === "player_v3_quiz_frame") {
-      return "task";
-    }
-    return "other";
-  }
-  var unipusPlatform = {
-    id: "unipus",
-    displayName: "U校园",
-    hosts: ["unipus.cn"],
-    capabilities: {
-      scan: true,
-      study: true,
-      solve: true,
-      loginState: true,
-      supportedTaskKinds: ["video", "document", "quiz", "homework", "unknown"]
-    },
-    classifyPage(win, doc) {
-      return classifyPage(currentHref4(win), doc);
-    },
-    pageKind(win, doc) {
-      return pageKindOf(classifyPage(currentHref4(win), doc));
-    },
-    readLoginState(win) {
-      const token = readLiveToken(win);
-      return {
-        loggedIn: Boolean(token),
-        accountLabel: token ? "U校园账号" : "未登录",
-        source: "live",
-        updatedAt: Date.now()
-      };
-    },
-    catalogUrl(win, doc) {
-      return classifyPage(currentHref4(win), doc) === "ucloud_directory" ? currentHref4(win) : "";
-    },
-    async scanTasks(options) {
-      return scanTasks({
-        currentUnitOnly: options.currentUnitOnly,
-        doc: options.doc,
-        win: options.win,
-        signal: options.signal,
-        logger: options.logger
-      });
-    },
-    async openTask(task, context) {
-      return openCatalogTask(task, {
-        doc: context.doc,
-        win: context.win,
-        signal: context.signal,
-        logger: context.logger
-      });
-    }
-  };
-
-  // src/platforms/examGuard.ts
-  var EXAM_URL_RE = /(?:^|[/#?&._=-])(?:exam|exams|examination|kaoshi)(?:[/#?&._=-]|$)|(?:answer-exam|stu-exam|doexamination|stuexamweb|exam[-_]?paper|examId|exam_id)/i;
-  var EXAM_TOKEN_RE = /(?:^|[-_])(?:exam|exams|examination|kaoshi)(?:$|[-_]|[A-Z0-9])/;
-  var EXAM_DOM_SELECTOR = [
-    '[class*="exam"]',
-    '[class*="Exam"]',
-    '[class*="EXAM"]',
-    '[class*="kaoshi"]',
-    '[class*="Kaoshi"]',
-    '[id*="exam"]',
-    '[id*="Exam"]',
-    '[id*="kaoshi"]',
-    "[data-exam]",
-    "[data-exam-id]",
-    "[data-exam-paper-id]",
-    "[data-kaoshi]"
-  ].join(", ");
-  var EXAM_SUBMIT_TEXT_RE = /提交试卷/;
-  var EXAM_HAND_IN_RE = /交卷/;
-  var EXAM_STRONG_TEXT_RE = /答题卡/;
-  var EXAM_TIME_TEXT_RE = /剩余时间|考试时间/;
-  var EXAM_WORD_RE = /考试/;
-  function urlLooksLikeExam(href) {
-    const raw = String(href ?? "").trim();
-    if (!raw) return false;
-    let target = raw;
-    try {
-      const url = new URL(raw);
-      target = `${url.pathname}${url.search}${url.hash}`;
-    } catch {
-    }
-    return EXAM_URL_RE.test(target);
-  }
-  function domLooksLikeExam(doc, win) {
-    if (!doc) return false;
-    let candidates;
-    try {
-      candidates = [...doc.querySelectorAll(EXAM_DOM_SELECTOR)];
-    } catch {
-      candidates = [];
-    }
-    for (const element of candidates) {
-      if (!isReallyVisible(element, win)) continue;
-      const tokens2 = [element.id, ...element.classList].filter(Boolean).join(" ");
-      if (tokens2 && EXAM_TOKEN_RE.test(tokens2)) return true;
-      if (element.hasAttribute("data-exam") || element.hasAttribute("data-exam-id") || element.hasAttribute("data-exam-paper-id") || element.hasAttribute("data-kaoshi")) {
-        return true;
-      }
-    }
-    return false;
-  }
-  function textLooksLikeExam(doc) {
-    if (!doc?.body) return false;
-    const text = compactText3(doc.body);
-    if (!text) return false;
-    if (EXAM_SUBMIT_TEXT_RE.test(text)) return true;
-    if (EXAM_HAND_IN_RE.test(text) && (EXAM_WORD_RE.test(text) || EXAM_TIME_TEXT_RE.test(text) || EXAM_STRONG_TEXT_RE.test(text))) {
-      return true;
-    }
-    if (EXAM_STRONG_TEXT_RE.test(text) && (EXAM_WORD_RE.test(text) || EXAM_TIME_TEXT_RE.test(text))) {
-      return true;
-    }
-    if (EXAM_WORD_RE.test(text) && EXAM_TIME_TEXT_RE.test(text)) return true;
-    return false;
-  }
-  function isExamPage(doc, win) {
-    const targetDoc = doc ?? null;
-    const targetWin = win ?? targetDoc?.defaultView ?? null;
-    if (urlLooksLikeExam(currentHref4(targetWin))) return true;
-    if (domLooksLikeExam(targetDoc, targetWin)) return true;
-    if (textLooksLikeExam(targetDoc)) return true;
-    return false;
   }
 
   // src/platforms/quizParser.ts
@@ -30983,9 +30637,16 @@ ${q.text}`;
     if (!text) return null;
     const options = question.options;
     if (!options.length) return null;
-    const cores = options.map(
-      (option) => optionTextCore(option.text).replace(/[。.!！\s]/g, "").toLowerCase()
-    );
+    const cores = options.map((option) => {
+      const core = optionTextCore(option.text).replace(/[。.!！\s]/g, "").toLowerCase();
+      if (core) return core;
+      try {
+        const data = String(option.clickTarget?.getAttribute?.("data") ?? "").trim().toLowerCase();
+        if (data === "true" || data === "false") return data;
+      } catch {
+      }
+      return "";
+    });
     const positiveRe = /^(?:对|正确|是|true|t|yes|y|√|✓|a|1)$/i;
     const negativeRe = /^(?:错|错误|不正确|不对|不是|否|false|f|no|n|×|✗|x|b|0)$/i;
     const compact = text.replace(/[。.!！\s]/g, "").toLowerCase();
@@ -31434,6 +31095,2811 @@ ${q.text}`;
     };
   }
 
+  // src/platforms/chaoxingSecretMap.ts
+  var CHAOXING_SECRET_MAP = Object.freeze({
+    "5baa": "现",
+    "5e86": "献",
+    "5fc6": "僵",
+    "60af": "业",
+    "60fe": "思",
+    "60ff": "这",
+    "6100": "来",
+    "6102": "认",
+    "6103": "活",
+    "6104": "对",
+    "6105": "种",
+    "6106": "产",
+    "6107": "命",
+    "610a": "消",
+    "610b": "耗",
+    "610c": "浪",
+    "610e": "压",
+    "6110": "抑",
+    "6111": "在",
+    "6112": "马",
+    "6113": "动",
+    "6115": "义",
+    "6116": "会",
+    "6117": "为",
+    "6118": "自",
+    "6119": "觉",
+    "611d": "由",
+    "611e": "异",
+    "6121": "展",
+    "6122": "面",
+    "6125": "主",
+    "6129": "性",
+    "612a": "小",
+    "612b": "是",
+    "612d": "最",
+    "612e": "优",
+    "612f": "两",
+    "6130": "化",
+    "6131": "极",
+    "6132": "共",
+    "6133": "裕",
+    "6135": "同",
+    "6136": "数",
+    "6138": "人",
+    "6139": "富",
+    "613a": "平",
+    "613b": "均",
+    "613c": "出",
+    "613d": "众",
+    "6140": "府",
+    "6141": "模",
+    "6142": "障",
+    "6143": "桥",
+    "6145": "距",
+    "6146": "代",
+    "6149": "的",
+    "614a": "统",
+    "614d": "全",
+    "614f": "级",
+    "6150": "治",
+    "6151": "劳",
+    "6152": "知",
+    "6153": "子",
+    "6154": "识",
+    "6156": "领",
+    "6157": "部",
+    "6159": "导",
+    "615c": "精",
+    "615d": "民",
+    "615e": "要",
+    "615f": "重",
+    "6160": "包",
+    "6161": "不",
+    "6165": "感",
+    "6166": "翁",
+    "6167": "责",
+    "6168": "任",
+    "6169": "神",
+    "616c": "创",
+    "616f": "艰",
+    "6171": "利",
+    "6172": "算",
+    "6174": "私",
+    "6175": "奉",
+    "6178": "无",
+    "6179": "克",
+    "617a": "值",
+    "617b": "论",
+    "617d": "资",
+    "617e": "入",
+    "617f": "本",
+    "6180": "者",
+    "6181": "系",
+    "6183": "求",
+    "6184": "市",
+    "6185": "关",
+    "6186": "源",
+    "6187": "然",
+    "6188": "心",
+    "6189": "总",
+    "618b": "书",
+    "618c": "工",
+    "618d": "呵",
+    "618f": "树",
+    "6190": "志",
+    "6191": "广",
+    "6192": "就",
+    "6193": "观",
+    "6194": "念",
+    "6195": "诚",
+    "6196": "合",
+    "6197": "实",
+    "6198": "营",
+    "6199": "经",
+    "619b": "投",
+    "619d": "巧",
+    "619e": "取",
+    "619f": "机",
+    "61a0": "获",
+    "61a1": "而",
+    "61a2": "怠",
+    "61a3": "敷",
+    "61a5": "事",
+    "61a6": "了",
+    "61a7": "好",
+    "61a8": "恶",
+    "61a9": "贪",
+    "61aa": "逸",
+    "61ac": "受",
+    "61ad": "享",
+    "61af": "开",
+    "61b0": "宣",
+    "61b1": "和",
+    "61b3": "状",
+    "61b4": "安",
+    "61b5": "于",
+    "61b8": "保",
+    "61b9": "守",
+    "61ba": "乐",
+    "61bb": "作",
+    "61bc": "图",
+    "61bd": "尊",
+    "61be": "指",
+    "63c4": "生",
+    "6817": "隔",
+    "695e": "愿",
+    "6bb7": "泽",
+    "6c8b": "供",
+    "6e63": "费",
+    "6fe8": "表",
+    "7494": "珍",
+    "849d": "大"
+  });
+  var CHAOXING_SECRET_RANGES = [
+    [23466, 33949]
+  ];
+  function isChaoxingSecretCodepoint(codepoint) {
+    return CHAOXING_SECRET_RANGES.some(
+      ([lo, hi]) => codepoint >= lo && codepoint <= hi && Number.isFinite(codepoint)
+    );
+  }
+  function decodeChaoxingSecretText(text, map = CHAOXING_SECRET_MAP, secretCodepoints) {
+    let out = "";
+    const missing = /* @__PURE__ */ new Set();
+    for (const ch of String(text ?? "")) {
+      const cp = ch.codePointAt(0) ?? 0;
+      const mapped = map[cp.toString(16)];
+      if (mapped) {
+        out += mapped;
+        continue;
+      }
+      const isSecret = secretCodepoints ? secretCodepoints.has(cp) : isChaoxingSecretCodepoint(cp);
+      if (isSecret) {
+        missing.add(cp);
+        out += ch;
+        continue;
+      }
+      out += ch;
+    }
+    return { text: out, missing: [...missing].sort((a, b) => a - b) };
+  }
+
+  // src/platforms/chaoxingSolver.ts
+  function decodeBase64Bytes(b64, atob2) {
+    const bin = atob2(b64);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i += 1) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+  function readTtfCmapCodepoints(bytes) {
+    if (bytes.length < 16) return null;
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const u16 = (o) => view.getUint16(o);
+    const u32 = (o) => view.getUint32(o);
+    const numTables = u16(4);
+    let cmapOffset = -1;
+    for (let i = 0; i < numTables; i += 1) {
+      const off = 12 + i * 16;
+      if (off + 8 > bytes.length) break;
+      const tag = String.fromCharCode(
+        bytes[off],
+        bytes[off + 1],
+        bytes[off + 2],
+        bytes[off + 3]
+      );
+      if (tag === "cmap") {
+        cmapOffset = u32(off + 8);
+        break;
+      }
+    }
+    if (cmapOffset < 0 || cmapOffset + 4 > bytes.length) return null;
+    const numSubtables = u16(cmapOffset + 2);
+    const out = /* @__PURE__ */ new Set();
+    for (let i = 0; i < numSubtables; i += 1) {
+      const rec = cmapOffset + 4 + i * 8;
+      if (rec + 8 > bytes.length) break;
+      const sub = cmapOffset + u32(rec + 4);
+      if (sub + 4 > bytes.length) continue;
+      const format = u16(sub);
+      if (format === 4) {
+        if (sub + 14 > bytes.length) continue;
+        const segCount = u16(sub + 6) / 2;
+        const endAt = sub + 14;
+        const startAt = endAt + segCount * 2 + 2;
+        const deltaAt = startAt + segCount * 2;
+        const rangeAt = deltaAt + segCount * 2;
+        for (let s = 0; s < segCount; s += 1) {
+          const endCode = u16(endAt + s * 2);
+          const startCode = u16(startAt + s * 2);
+          const idDelta = view.getInt16(deltaAt + s * 2);
+          const idRangeOffset = u16(rangeAt + s * 2);
+          if (startCode === 65535 && endCode === 65535) continue;
+          for (let cp = startCode; cp <= endCode; cp += 1) {
+            if (idRangeOffset === 0) {
+              if ((cp + idDelta & 65535) !== 0) out.add(cp);
+            } else {
+              const addr = rangeAt + s * 2 + idRangeOffset + (cp - startCode) * 2;
+              if (addr + 2 <= bytes.length) {
+                const gid = u16(addr);
+                if (gid !== 0) out.add(cp);
+              }
+            }
+          }
+        }
+      } else if (format === 12) {
+        if (sub + 16 > bytes.length) continue;
+        const numGroups = u32(sub + 12);
+        for (let g = 0; g < numGroups; g += 1) {
+          const at = sub + 16 + g * 12;
+          if (at + 12 > bytes.length) break;
+          const start = u32(at);
+          const end = u32(at + 4);
+          const startGid = u32(at + 8);
+          for (let cp = start; cp <= end; cp += 1) {
+            if (startGid + (cp - start) !== 0) out.add(cp);
+          }
+        }
+      }
+    }
+    return out.size ? out : null;
+  }
+  function readChaoxingSecretCodepoints(doc) {
+    if (!doc) return null;
+    try {
+      const win = doc.defaultView ?? null;
+      const winAtob = typeof win?.atob === "function" ? win.atob.bind(win) : null;
+      const globalAtob = typeof atob === "function" ? atob : null;
+      const decodeB64 = winAtob ?? globalAtob;
+      if (!decodeB64) return null;
+      const sheets = doc.styleSheets;
+      try {
+        void sheets.length;
+      } catch {
+        return null;
+      }
+      for (let i = 0; i < sheets.length; i += 1) {
+        const sheet = sheets[i];
+        let rules;
+        try {
+          rules = sheet.cssRules;
+        } catch {
+          continue;
+        }
+        if (!rules) continue;
+        for (let j = 0; j < rules.length; j += 1) {
+          const rule = rules[j];
+          if (!rule?.style) continue;
+          const family = String(rule.style.getPropertyValue?.("font-family") ?? "");
+          if (!/cxsecret/i.test(family)) continue;
+          const src = String(rule.style.getPropertyValue?.("src") ?? "");
+          const match = src.match(/base64,\s*([^"')\s]+)/);
+          if (!match) continue;
+          const bytes = decodeBase64Bytes(match[1], decodeB64);
+          const codepoints = readTtfCmapCodepoints(bytes);
+          if (codepoints) return codepoints;
+        }
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  }
+  var CHAOXING_ANSWERS_KEY = "unipus.chaoxing.answers.v1";
+  var OPTION_LETTERS2 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+  var OPTION_SPAN_SELECTOR = "span.num_option, span.num_option_dx";
+  var OPTION_LI_SELECTOR = 'li[onclick*="addChoice"], li[onclick*="addMultipleChoice"]';
+  var CX_UNSUPPORTED_TYPE_RE = /填空|简答|问答|论述|名词解释|材料分析|材料题|完形|连线|排序|阅读|听力|口语|作文|写作|计算|翻译|程序|操作题/;
+  var MAX_PROMPT_QUESTIONS2 = 60;
+  var DEFAULT_SUBMIT_VERIFY_MS2 = 8e3;
+  var SUBMIT_VERIFY_POLL_MS = 250;
+  function delay2(ms) {
+    return new Promise((resolve) => {
+      setTimeout(resolve, Math.max(0, ms));
+    });
+  }
+  function collectChaoxingDocuments(root) {
+    const result = [];
+    const seen = /* @__PURE__ */ new Set();
+    const walk = (doc, depth) => {
+      if (!doc || seen.has(doc) || depth > 4) return;
+      seen.add(doc);
+      result.push(doc);
+      for (const frame of doc.querySelectorAll("iframe")) {
+        let child = null;
+        try {
+          child = frame.contentDocument;
+        } catch {
+          child = null;
+        }
+        if (child?.body) walk(child, depth + 1);
+      }
+    };
+    walk(root, 0);
+    return result;
+  }
+  function chaoxingQidOf(root, index) {
+    const data = String(root.getAttribute("data") ?? "").trim();
+    if (/^\d{6,}$/.test(data)) return data;
+    const li = root.querySelector(OPTION_LI_SELECTOR);
+    const qid = li?.getAttribute("qid")?.trim() ?? "";
+    if (/^\d+$/.test(qid)) return qid;
+    const span = root.querySelector(OPTION_SPAN_SELECTOR);
+    const name = span?.getAttribute("name") ?? "";
+    const nameMatch = name.match(/answer(?:check)?(\d+)/);
+    if (nameMatch) return nameMatch[1];
+    const classMatch = (span?.getAttribute("class") ?? "").match(/choice(\d+)/);
+    if (classMatch) return classMatch[1];
+    const id = root.id ?? "";
+    if (/^question\d+$/i.test(id)) return id.replace(/^question/i, "");
+    return `idx:${index}`;
+  }
+  function dataLetterOf(li) {
+    const span = li.querySelector(OPTION_SPAN_SELECTOR);
+    return String(span?.getAttribute("data") ?? "").trim();
+  }
+  function decodeElementText(el, map, secretCodepoints) {
+    if (!el) return { text: "", missing: [] };
+    const raw = quizText(el);
+    let secret = false;
+    try {
+      secret = el.matches(".font-cxsecret") || Boolean(el.closest(".font-cxsecret"));
+    } catch {
+      secret = false;
+    }
+    if (!secret) return { text: raw, missing: [] };
+    return decodeChaoxingSecretText(raw, map, secretCodepoints);
+  }
+  function chaoxingTypeOf(typeText, lis) {
+    if (/单选/.test(typeText)) return "single_choice";
+    if (/多选/.test(typeText)) return "multiple_choice";
+    if (/判断/.test(typeText)) return "true_false";
+    if (CX_UNSUPPORTED_TYPE_RE.test(typeText)) return "unsupported";
+    const qtypes = new Set(lis.map((li) => li.getAttribute("qtype") ?? ""));
+    const roles = new Set(lis.map((li) => li.getAttribute("role") ?? ""));
+    if (roles.has("checkbox") || qtypes.has("1")) return "multiple_choice";
+    if (qtypes.has("3")) return "true_false";
+    if (qtypes.has("0") || roles.has("radio")) return "single_choice";
+    if (lis.length >= 2) return "single_choice";
+    return "unsupported";
+  }
+  function parseChaoxingQuestions(doc, win, options) {
+    if (!doc) return [];
+    const map = options?.secretMap ?? CHAOXING_SECRET_MAP;
+    const secretCodepoints = options?.secretCodepoints !== void 0 ? options.secretCodepoints : readChaoxingSecretCodepoints(doc);
+    let roots;
+    try {
+      roots = [...doc.querySelectorAll(".TiMu")];
+    } catch {
+      return [];
+    }
+    const questions = [];
+    roots.forEach((root, index) => {
+      const titleEl = root.querySelector(".Zy_TItle .qtContent") ?? root.querySelector(".Zy_TItle .fontLabel") ?? root.querySelector(".Zy_TItle");
+      const typeText = quizText(root.querySelector(".newZy_TItle"));
+      const lis = [...root.querySelectorAll(OPTION_LI_SELECTOR)];
+      const type = chaoxingTypeOf(typeText, lis);
+      const titleDecode = decodeElementText(titleEl, map, secretCodepoints);
+      let title = titleDecode.text;
+      if (typeText) title = title.split(typeText).join("");
+      title = title.replace(/^\s*\d+\s*/, "").trim().slice(0, 2e3);
+      const missing = [...titleDecode.missing];
+      const optionItems = [];
+      const dataLetters = [];
+      lis.forEach((li, optionIndex) => {
+        const decoded = decodeElementText(li, map, secretCodepoints);
+        let text = decoded.text.replace(/^[A-Za-z]\s*/, "").trim();
+        if (!text) {
+          const after = li.querySelector("a.fl.after");
+          if (after) text = quizText(after).replace(/^[A-Za-z]\s*/, "").trim();
+        }
+        const dataLetter = dataLetterOf(li);
+        dataLetters.push(dataLetter);
+        missing.push(...decoded.missing);
+        optionItems.push({
+          index: optionIndex,
+          letter: OPTION_LETTERS2[optionIndex] ?? String(optionIndex + 1),
+          text,
+          element: li.querySelector("a.fl.after") ?? li.querySelector(OPTION_SPAN_SELECTOR) ?? li,
+          clickTarget: li
+        });
+      });
+      questions.push({
+        id: `q${index + 1}`,
+        index,
+        type,
+        typeText,
+        title,
+        options: optionItems,
+        inputs: [],
+        root,
+        qid: chaoxingQidOf(root, index),
+        dataLetters,
+        undecoded: missing.length > 0
+      });
+    });
+    return questions;
+  }
+  function questionTypesOf2(questions) {
+    return [...new Set(questions.map((question) => question.type))];
+  }
+  function harvestChaoxingAnswerCache(doc, _win) {
+    const out = /* @__PURE__ */ new Map();
+    if (!doc) return out;
+    const roots = [...doc.querySelectorAll(".TiMu")];
+    roots.forEach((root, index) => {
+      const correct = quizText(root.querySelector(".correctAnswerBx .answerCon"));
+      let answer = correct;
+      if (!answer) {
+        const marked = Boolean(root.querySelector(".marking_dui")) && !root.querySelector(".marking_cuoo");
+        if (marked) answer = quizText(root.querySelector(".myAnswerBx .answerCon"));
+      }
+      if (!answer) return;
+      const qid = chaoxingQidOf(root, index);
+      if (qid && !qid.startsWith("idx:")) out.set(qid, answer);
+    });
+    return out;
+  }
+  function loadChaoxingAnswerCache() {
+    const store = gmGetValue(CHAOXING_ANSWERS_KEY, {
+      answers: {},
+      updatedAt: 0
+    });
+    if (store && typeof store === "object" && store.answers && typeof store.answers === "object") {
+      return store.answers;
+    }
+    return {};
+  }
+  function saveChaoxingAnswers(entries) {
+    const keys = Object.keys(entries ?? {});
+    if (!keys.length) return;
+    const current = loadChaoxingAnswerCache();
+    gmSetValue(CHAOXING_ANSWERS_KEY, {
+      answers: { ...current, ...entries },
+      updatedAt: Date.now()
+    });
+  }
+  var TF_POSITIVE_RE = /^(?:对|正确|是|true|t|yes|y|√|✓|a|1)$/i;
+  var TF_NEGATIVE_RE = /^(?:错|错误|不正确|不对|否|false|f|no|n|×|✗|x|b|0)$/i;
+  function tfWantedPositive(text) {
+    const compact = String(text ?? "").replace(/[。.!！\s]/g, "").toLowerCase();
+    if (!compact) return null;
+    if (TF_POSITIVE_RE.test(compact)) return true;
+    if (TF_NEGATIVE_RE.test(compact)) return false;
+    if (/^[ab]$/.test(compact)) return compact === "a";
+    if (/不正确|不对|不是|错误|错|false|no/i.test(text)) return false;
+    if (/正确|对|是|true|yes/i.test(text)) return true;
+    return null;
+  }
+  function cachedTargetOptions(question, answerText) {
+    const options = question.options;
+    if (!options.length) return null;
+    const raw = String(answerText ?? "").trim();
+    if (!raw) return null;
+    if (question.type === "multiple_choice") {
+      const letters = raw.toUpperCase().replace(/[^A-Z]/g, "");
+      if (!letters) return null;
+      const targets = [];
+      for (const letter of new Set(letters.split(""))) {
+        const option2 = options.find(
+          (item) => question.dataLetters[item.index]?.toUpperCase() === letter
+        );
+        if (!option2) return null;
+        targets.push(option2.clickTarget);
+      }
+      return targets.length ? targets : null;
+    }
+    if (question.type === "true_false") {
+      const positive = tfWantedPositive(raw);
+      if (positive === null) return null;
+      const want = positive ? "true" : "false";
+      const byData = options.find(
+        (option2) => question.dataLetters[option2.index]?.toLowerCase() === want
+      );
+      if (byData) return [byData.clickTarget];
+      const byLetter = options.find((option2) => {
+        const letter = (question.dataLetters[option2.index] ?? "").toUpperCase();
+        return letter === "A" && positive || letter === "B" && !positive;
+      });
+      return byLetter ? [byLetter.clickTarget] : null;
+    }
+    const match = raw.toUpperCase().match(/[A-Z]/);
+    if (!match) return null;
+    const option = options.find(
+      (item) => question.dataLetters[item.index]?.toUpperCase() === match[0]
+    );
+    return option ? [option.clickTarget] : null;
+  }
+  async function applyChaoxingCachedAnswer(question, answerText, win, signal) {
+    if (signal?.aborted) return false;
+    const targets = cachedTargetOptions(question, answerText);
+    if (!targets || !targets.length) return false;
+    for (const target of targets) {
+      if (signal?.aborted) return false;
+      if (isQuizOptionSelected({ element: target, clickTarget: target })) continue;
+      safeClick(target, win);
+      await delay2(20);
+      if (isQuizOptionSelected({ element: target, clickTarget: target })) continue;
+      safeClick(target.querySelector("a.fl.after") ?? target, win);
+      await delay2(20);
+      if (isQuizOptionSelected({ element: target, clickTarget: target })) continue;
+      return false;
+    }
+    return true;
+  }
+  var CX_SUBMIT_TEXT_RE = /提交/;
+  var CX_SUBMIT_EXCLUDE_RE = /暂时保存|暂存|取消|关闭|返回|退出|已提交/;
+  var CX_SUBMIT_SUCCESS_RE = /提交成功|保存成功|已提交|提交完成/;
+  var CX_POPUP_SELECTOR = [
+    '[role="dialog"]',
+    ".layer",
+    ".layui-layer",
+    '[class*="popup"]',
+    '[class*="dialog"]',
+    '[class*="modal"]',
+    '[class*="workPop"]'
+  ].join(", ");
+  var CX_CONFIRM_BUTTON_RE = /^(?:确定|确认|提交|是的|是|继续)$/;
+  function isDisabledControl2(el) {
+    return el.disabled === true || el.hasAttribute("disabled") || el.getAttribute("aria-disabled") === "true" || /(?:^|\s)(?:is-)?disabled(?:\s|$)/.test(String(el.className ?? ""));
+  }
+  function submitScore(text) {
+    if (/提交答案|交卷/.test(text)) return 3;
+    if (/提交/.test(text)) return 2;
+    return 1;
+  }
+  function findChaoxingSubmitButton(doc, win) {
+    if (!doc) return null;
+    const direct = doc.querySelector("a.btnSubmit, .btnSubmit");
+    if (direct && isReallyVisible(direct, win) && !isDisabledControl2(direct) && !CX_SUBMIT_EXCLUDE_RE.test(quizText(direct))) {
+      return direct;
+    }
+    let candidates = [];
+    try {
+      candidates = [...doc.querySelectorAll('button, a, .btn, [role="button"]')];
+    } catch {
+      return null;
+    }
+    const matches = candidates.filter((el) => {
+      if (!isReallyVisible(el, win)) return false;
+      const text = quizText(el);
+      if (!text || !CX_SUBMIT_TEXT_RE.test(text)) return false;
+      if (CX_SUBMIT_EXCLUDE_RE.test(text)) return false;
+      return !isDisabledControl2(el);
+    });
+    matches.sort((a, b) => submitScore(quizText(b)) - submitScore(quizText(a)));
+    return matches[0] ?? null;
+  }
+  function submitDisconnected(submit, win) {
+    return !submit.isConnected || !isReallyVisible(submit, win) || isDisabledControl2(submit);
+  }
+  async function waitForChaoxingSubmit(doc, win, submit, waitMs, signal) {
+    const deadline = Date.now() + Math.max(0, Math.trunc(waitMs));
+    const clickedPopups = /* @__PURE__ */ new WeakSet();
+    let confirmed = false;
+    const checkPopup = () => {
+      let roots = [];
+      try {
+        roots = [...doc.querySelectorAll(CX_POPUP_SELECTOR)];
+      } catch {
+        return false;
+      }
+      for (const root of roots) {
+        if (clickedPopups.has(root)) continue;
+        if (!isReallyVisible(root, win)) continue;
+        let buttons = [];
+        try {
+          buttons = [...root.querySelectorAll('button, a, .btn, [role="button"]')];
+        } catch {
+          continue;
+        }
+        const button = buttons.find((el) => {
+          const label = quizText(el).replace(/\s+/g, "");
+          return CX_CONFIRM_BUTTON_RE.test(label) && !/取消|关闭|返回|放弃/.test(label) && !isDisabledControl2(el);
+        });
+        if (button) {
+          safeClick(button, win);
+          clickedPopups.add(root);
+          confirmed = true;
+          return true;
+        }
+      }
+      return false;
+    };
+    while (Date.now() <= deadline) {
+      if (signal?.aborted) return { confirmed, success: false };
+      if (submitDisconnected(submit, win)) return { confirmed, success: true };
+      const text = doc.body ? compactText3(doc.body) : "";
+      if (text && CX_SUBMIT_SUCCESS_RE.test(text)) return { confirmed, success: true };
+      if (checkPopup()) {
+        await delay2(60);
+        continue;
+      }
+      await delay2(SUBMIT_VERIFY_POLL_MS);
+    }
+    if (submitDisconnected(submit, win)) return { confirmed, success: true };
+    return { confirmed, success: false };
+  }
+  var WORK_MENU_SELECTOR = 'prev_ul li, [onclick*="changeDisplayContent"], .anchorBigId li';
+  var WORK_MENU_TEXT_RE = /测验|作业|练习|试题/;
+  var WORK_MENU_EXCLUDE_RE = /视频|微课|课件|资料|阅读/;
+  function looksLikeStudentstudy(docs) {
+    return docs.some((doc) => {
+      try {
+        const href = doc.defaultView?.location?.href ?? "";
+        if (/studentstudy/i.test(String(href))) return true;
+      } catch {
+      }
+      try {
+        return Boolean(
+          doc.querySelector('prev_ul li, [onclick*="changeDisplayContent"]')
+        );
+      } catch {
+        return false;
+      }
+    });
+  }
+  function findWorkMenuItem(doc, title) {
+    if (!doc) return null;
+    const docs = collectChaoxingDocuments(doc);
+    const cleanTitle = String(title ?? "").replace(/^\s*\d+(?:\.\d+)*\s*[、.．]?\s*/, "").trim();
+    for (const d of docs) {
+      let items = [];
+      try {
+        items = [...d.querySelectorAll(WORK_MENU_SELECTOR)];
+      } catch {
+        continue;
+      }
+      if (cleanTitle) {
+        const hit = items.find((li) => {
+          const text = compactText3(li);
+          return Boolean(text) && (text === cleanTitle || text.includes(cleanTitle) || cleanTitle.includes(text));
+        });
+        if (hit) return hit;
+      }
+    }
+    for (const d of docs) {
+      let items = [];
+      try {
+        items = [...d.querySelectorAll(WORK_MENU_SELECTOR)];
+      } catch {
+        continue;
+      }
+      const hit = items.find((li) => {
+        const text = compactText3(li);
+        return Boolean(text) && WORK_MENU_TEXT_RE.test(text) && !WORK_MENU_EXCLUDE_RE.test(text);
+      });
+      if (hit) return hit;
+    }
+    return null;
+  }
+  async function openChaoxingWork(rootDoc, options) {
+    const pollMs = Math.max(50, options?.pollMs ?? 500);
+    const timeoutMs = Math.max(0, options?.timeoutMs ?? 2e4);
+    const findWorkDoc = () => collectChaoxingDocuments(rootDoc).find(
+      (doc) => doc.querySelector(".TiMu, a.btnSubmit")
+    ) ?? null;
+    if (options?.signal?.aborted) return "aborted";
+    if (findWorkDoc()) return "opened";
+    const item = findWorkMenuItem(rootDoc, options?.title);
+    if (item) {
+      const win = item.ownerDocument?.defaultView ?? null;
+      safeClick(item, win);
+      options?.logger?.info?.("学习通：点击章节测验/作业入口，等待 work 模块加载…");
+    } else {
+      options?.logger?.info?.("学习通：未找到章节测验/作业入口，轮询等待 work 模块…");
+    }
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() <= deadline) {
+      if (options?.signal?.aborted) return "aborted";
+      const workDoc = findWorkDoc();
+      if (workDoc) return "opened";
+      await delay2(pollMs);
+    }
+    return "not_ready";
+  }
+  async function askAiForQuestions2(questions, options) {
+    if (!options.askAi) return { error: "未配置 AI，无法自动作答" };
+    let raw;
+    try {
+      raw = await options.askAi(buildQuizPrompt(questions));
+    } catch (error) {
+      return { error: `AI 调用失败：${error instanceof Error ? error.message : String(error)}` };
+    }
+    if (options.signal?.aborted) return { error: "已停止" };
+    if (!raw || !String(raw).trim()) return { error: "AI 未返回内容" };
+    const payload = extractQuizJson(String(raw));
+    if (payload === void 0) return { error: "AI 返回内容无法解析为 JSON" };
+    const normalized = normalizeQuizAiPayload(payload, questions);
+    if (normalized.refused) return { error: "AI 拒答（题目可能乱码或超出能力范围）" };
+    const missing = questions.filter((question) => !normalized.answers.has(question.id));
+    if (missing.length === questions.length) return { error: "AI 返回中没有可用的题目答案" };
+    return { map: normalized.answers };
+  }
+  function chunk(items, size) {
+    const out = [];
+    for (let start = 0; start < items.length; start += size) {
+      out.push(items.slice(start, start + size));
+    }
+    return out;
+  }
+  async function solveChaoxingWork(options) {
+    const doc = options.doc;
+    const win = options.win ?? doc?.defaultView ?? null;
+    if (options.signal?.aborted) return { outcome: "error", reason: "已停止" };
+    if (!doc) {
+      return { outcome: "skipped_unsupported", reason: "学习通：无法定位练习文档" };
+    }
+    if (isExamPage(doc, win)) {
+      return {
+        outcome: "skipped_unsupported",
+        reason: "学习通：检测到考试页，已跳过自动作答"
+      };
+    }
+    const questions = parseChaoxingQuestions(doc, win, {
+      secretMap: options.secretMap,
+      secretCodepoints: options.secretCodepoints
+    });
+    if (!questions.length) {
+      return { outcome: "skipped_unsupported", reason: "学习通：练习页未解析到题目" };
+    }
+    const allTypes = questionTypesOf2(questions);
+    const unsupported = questions.filter((question) => question.type === "unsupported");
+    if (unsupported.length) {
+      return {
+        outcome: "skipped_unsupported",
+        reason: `学习通练习包含 ${unsupported.length} 道未适配题型（仅支持选择/判断，未作答、未提交）`,
+        question_types: allTypes
+      };
+    }
+    const cache = loadChaoxingAnswerCache();
+    let answered = 0;
+    const failed = [];
+    const undecoded = [];
+    const appliedCache = {};
+    const pending = [];
+    for (const question of questions) {
+      if (options.signal?.aborted) return { outcome: "error", reason: "已停止", answered };
+      const cached = question.qid && !question.qid.startsWith("idx:") ? cache[question.qid] : void 0;
+      if (cached) {
+        const ok = await applyChaoxingCachedAnswer(question, cached, win, options.signal);
+        if (ok) {
+          answered += 1;
+          appliedCache[question.qid] = cached;
+          continue;
+        }
+      }
+      if (question.undecoded) {
+        failed.push(question.id);
+        undecoded.push(question);
+        continue;
+      }
+      pending.push(question);
+    }
+    if (pending.length) {
+      if (!options.askAi) {
+        return {
+          outcome: "skipped_no_ai",
+          reason: "未配置 AI，无法自动作答（请先在设置中配置大模型）",
+          answered,
+          question_types: allTypes
+        };
+      }
+      for (const batch of chunk(pending, MAX_PROMPT_QUESTIONS2)) {
+        if (options.signal?.aborted) return { outcome: "error", reason: "已停止", answered };
+        const ai = await askAiForQuestions2(batch, options);
+        if (!ai.map || ai.error) {
+          return {
+            outcome: "error",
+            reason: `${ai.error ?? "AI 未返回有效答案"}` + (answered ? `（已填 ${answered} 题，未提交）` : "") + (failed.length ? `；另有 ${failed.length} 题 cxsecret 缺字无法作答` : ""),
+            answered,
+            question_types: allTypes
+          };
+        }
+        for (const question of batch) {
+          if (options.signal?.aborted) {
+            return { outcome: "error", reason: "已停止", answered };
+          }
+          const value = ai.map.get(question.id);
+          const ok = value !== void 0 && value !== null && await applyQuizAnswer(question, value, win, options.signal);
+          if (ok) answered += 1;
+          else failed.push(question.id);
+        }
+      }
+    }
+    if (failed.length) {
+      const note = undecoded.length ? `，含 ${undecoded.length} 题 cxsecret 混淆缺字` : "";
+      return {
+        outcome: "error",
+        reason: `有 ${failed.length} 题答案未能填入页面（${failed.join(", ")}${note}），未提交`,
+        answered,
+        question_types: allTypes
+      };
+    }
+    if (!answered) {
+      return {
+        outcome: "skipped_unsupported",
+        reason: "学习通：练习页没有可作答的题目",
+        question_types: allTypes
+      };
+    }
+    const submit = findChaoxingSubmitButton(doc, win);
+    if (!submit) {
+      return {
+        outcome: "error",
+        reason: `已填 ${answered} 题，但未找到提交按钮，请手动提交`,
+        answered,
+        question_types: allTypes
+      };
+    }
+    if (options.signal?.aborted) return { outcome: "error", reason: "已停止", answered };
+    safeClick(submit, win);
+    const verify = await waitForChaoxingSubmit(
+      doc,
+      win,
+      submit,
+      options.submitVerifyMs ?? DEFAULT_SUBMIT_VERIFY_MS2,
+      options.signal
+    );
+    if (!verify.success) {
+      return {
+        outcome: "error",
+        reason: `已填 ${answered} 题并点击提交，但未检测到提交成功状态，请手动确认是否提交`,
+        answered,
+        question_types: allTypes
+      };
+    }
+    if (Object.keys(appliedCache).length) saveChaoxingAnswers(appliedCache);
+    options.logger?.info?.(
+      `学习通：已作答并提交 ${answered} 题${verify.confirmed ? "（已确认提交弹窗）" : ""}`
+    );
+    return {
+      outcome: "done",
+      reason: `已作答并提交 ${answered} 题`,
+      answered,
+      question_types: allTypes
+    };
+  }
+
+  // src/platforms/chaoxing.ts
+  var LOGIN_PATH_RE = /\/login(?:\/|$)|passport2\.chaoxing\.com/i;
+  var TASK_PATH_RE = /\/mycourse\/studentstudy|\/mooc-ans\/work\/|\/work\/|\/exam(?:\/|$)|\/knowledge\//i;
+  var CATALOG_PATH_RE = /\/space\/index|\/mycourse\/stu|\/mycourse\/studentcourse|\/course\//i;
+  var BRIDGE_SOURCE = "unipus-chaoxing";
+  var BRIDGE_TIMEOUT_MS = 1600;
+  function pageKindFrom(win, doc) {
+    if (!doc && !win) return "other";
+    const href = currentHref4(win);
+    const path = pathOf(href);
+    const route = routeOf(href) || path;
+    if (LOGIN_PATH_RE.test(href) || hasVisiblePasswordForm(doc, win)) return "login";
+    if (TASK_PATH_RE.test(route)) return "task";
+    if (CATALOG_PATH_RE.test(route)) return "catalog";
+    const docs = collectChaoxingDocuments(doc);
+    if (docs.some((item) => item.querySelector(".TiMu, .Zy_TItle, .btnSubmit"))) return "task";
+    return "other";
+  }
+  function classify(kind) {
+    if (kind === "login") return "sso";
+    if (kind === "catalog") return "ucloud_directory";
+    if (kind === "task") return "player_v2";
+    return "other";
+  }
+  function catalogTitleOf(node) {
+    const anchor = node.querySelector("a.clicktitle") ?? node.querySelector(".catalog_name") ?? node;
+    return compactText3(anchor).replace(/^\s*\d+(?:\.\d+)*\s*[、.．]?\s*/, "").trim();
+  }
+  function taskKindOf(title) {
+    if (/(?:练习|作业|测验|考试|试题)/.test(title)) return "quiz";
+    if (/(?:视频|微课|录播)/.test(title)) return "video";
+    if (/(?:课件|文档|资料|阅读)/.test(title)) return "document";
+    return "unknown";
+  }
+  function findCatalogFrame(doc) {
+    if (!doc) return null;
+    try {
+      return doc.querySelector(
+        'iframe#frame_content-zj, iframe[src*="studentcourse"]'
+      );
+    } catch {
+      return null;
+    }
+  }
+  function scanChaoxingCatalog(doc, win) {
+    if (!doc) return [];
+    const tasks = [];
+    const seen = /* @__PURE__ */ new Set();
+    for (const node of doc.querySelectorAll(".catalog_title, .chapter_item")) {
+      if (!isReallyVisible(node, win ?? doc.defaultView ?? null)) continue;
+      const title = catalogTitleOf(node);
+      if (!title || seen.has(title)) continue;
+      const statusText = compactText3(node.querySelector(".catalog_state, .catalog_task"));
+      const { status } = statusFromText(statusText);
+      const kind = taskKindOf(title);
+      if (kind === "unknown" && status === "unknown") continue;
+      seen.add(title);
+      tasks.push({
+        id: hashTaskId("chaoxing", `title:${title}`),
+        l1_idx: tasks.length,
+        l2_idx: 0,
+        l1_title: title,
+        l2_title: "",
+        display: title,
+        is_l2: false,
+        is_compulsory: true,
+        section: "",
+        status,
+        status_text: statusText,
+        is_scored: null,
+        url: "",
+        task_kind: kind,
+        platform: "chaoxing",
+        _element: node,
+        _directory_url: currentHref4(win)
+      });
+    }
+    return tasks;
+  }
+  function clickChaoxingCatalogTask(doc, win, title) {
+    if (!doc) return false;
+    for (const node of doc.querySelectorAll(".catalog_title, .chapter_item")) {
+      if (catalogTitleOf(node) !== title) continue;
+      safeClick(node.querySelector("a.clicktitle") ?? node, win);
+      return true;
+    }
+    return false;
+  }
+  function serializeChaoxingTasks(tasks) {
+    return tasks.map((task) => ({
+      id: String(task.id ?? ""),
+      title: task.l1_title,
+      status: task.status,
+      kind: task.task_kind ?? "unknown",
+      url: task.url ?? ""
+    }));
+  }
+  function payloadToTask(payload, index, win) {
+    return {
+      id: payload.id || hashTaskId("chaoxing", `title:${payload.title}`),
+      l1_idx: index,
+      l2_idx: 0,
+      l1_title: payload.title,
+      l2_title: "",
+      display: payload.title,
+      is_l2: false,
+      is_compulsory: true,
+      section: "",
+      status: payload.status,
+      status_text: "",
+      is_scored: null,
+      url: payload.url,
+      task_kind: payload.kind,
+      platform: "chaoxing",
+      _element: null,
+      _directory_url: currentHref4(win)
+    };
+  }
+  function requestFromFrame(win, frame, message, responseType, timeoutMs = BRIDGE_TIMEOUT_MS) {
+    return new Promise((resolve) => {
+      const target = frame.contentWindow;
+      if (!win || !target) {
+        resolve(null);
+        return;
+      }
+      const requestId = `${responseType}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      let timer = null;
+      const cleanup = () => {
+        win.removeEventListener("message", handler);
+        if (timer !== null) {
+          try {
+            win.clearTimeout(timer);
+          } catch {
+          }
+          timer = null;
+        }
+      };
+      const handler = (event) => {
+        if (event.source !== target) return;
+        const data = event.data;
+        if (!data || data.source !== BRIDGE_SOURCE || data.type !== responseType) return;
+        if (data.requestId !== requestId) return;
+        cleanup();
+        resolve(data);
+      };
+      win.addEventListener("message", handler);
+      timer = win.setTimeout(() => {
+        cleanup();
+        resolve(null);
+      }, timeoutMs);
+      try {
+        target.postMessage({ ...message, source: BRIDGE_SOURCE, requestId }, "*");
+      } catch {
+        cleanup();
+        resolve(null);
+      }
+    });
+  }
+  var installedWorkers = /* @__PURE__ */ new WeakSet();
+  function installChaoxingIframeWorker(win, doc) {
+    if (installedWorkers.has(win)) return;
+    installedWorkers.add(win);
+    win.addEventListener("message", (event) => {
+      const data = event.data;
+      if (!data || data.source !== BRIDGE_SOURCE) return;
+      if (event.source !== win.parent) return;
+      const origin = !event.origin || event.origin === "null" ? "*" : event.origin;
+      if (data.type === "scan-catalog") {
+        const tasks = scanChaoxingCatalog(doc, win);
+        win.parent?.postMessage(
+          {
+            source: BRIDGE_SOURCE,
+            type: "catalog-result",
+            requestId: data.requestId,
+            tasks: serializeChaoxingTasks(tasks)
+          },
+          origin
+        );
+        return;
+      }
+      if (data.type === "open-task") {
+        const opened = clickChaoxingCatalogTask(doc, win, String(data.title ?? ""));
+        win.parent?.postMessage(
+          {
+            source: BRIDGE_SOURCE,
+            type: "open-result",
+            requestId: data.requestId,
+            opened
+          },
+          origin
+        );
+        return;
+      }
+      if (data.type === "open-work") {
+        void openChaoxingWork(doc, { title: String(data.title ?? ""), timeoutMs: 15e3 }).then((result) => {
+          win.parent?.postMessage(
+            {
+              source: BRIDGE_SOURCE,
+              type: "open-work-result",
+              requestId: data.requestId,
+              result
+            },
+            origin
+          );
+        }).catch(() => {
+          win.parent?.postMessage(
+            {
+              source: BRIDGE_SOURCE,
+              type: "open-work-result",
+              requestId: data.requestId,
+              result: "not_ready"
+            },
+            origin
+          );
+        });
+      }
+    });
+  }
+  function chaoxingQuestionSummary(questions) {
+    let single = 0;
+    let multiple = 0;
+    let judge = 0;
+    let other = 0;
+    for (const question of questions) {
+      if (question.type === "single_choice") single += 1;
+      else if (question.type === "multiple_choice") multiple += 1;
+      else if (question.type === "true_false") judge += 1;
+      else other += 1;
+    }
+    const summary = `已读取 ${questions.length} 题（单选 ${single} / 多选 ${multiple} / 判断 ${judge}` + (other ? ` / 其他 ${other}` : "") + "）";
+    return { summary, questionTypes: questionTypesOf3(questions) };
+  }
+  function questionTypesOf3(questions) {
+    const order = [
+      "single_choice",
+      "multiple_choice",
+      "true_false",
+      "fill_blank",
+      "unsupported"
+    ];
+    const present = new Set(questions.map((question) => question.type));
+    return order.filter((type) => present.has(type));
+  }
+  var chaoxingPlatform = {
+    id: "chaoxing",
+    displayName: "学习通",
+    hosts: ["chaoxing.com", "chaoxing.net"],
+    capabilities: {
+      scan: true,
+      study: false,
+      solve: true,
+      loginState: true,
+      supportedTaskKinds: ["quiz"]
+    },
+    classifyPage(win, doc) {
+      return classify(pageKindFrom(win, doc));
+    },
+    pageKind(win, doc) {
+      return pageKindFrom(win, doc);
+    },
+    readLoginState(win, doc) {
+      return readPageLoginState(win, doc, {
+        cookieNames: ["_uid", "UID", "fid", "uf", "cx_p_token", "xxtenc"],
+        storageKeys: [],
+        userSelectors: [".username", ".userinfo", ".user-name", ".name"],
+        loggedInSelectors: [".userinfo", "#userSpace", 'img[alt="头像"]'],
+        loginPathRe: LOGIN_PATH_RE
+      });
+    },
+    catalogUrl(win, doc) {
+      return pageKindFrom(win, doc) === "catalog" ? currentHref4(win) : "";
+    },
+    async scanTasks(options) {
+      const win = options.win ?? null;
+      const docs = collectChaoxingDocuments(options.doc ?? null);
+      const direct = docs.flatMap((doc) => scanChaoxingCatalog(doc, win ?? doc.defaultView ?? null));
+      if (direct.length) return direct;
+      const frame = findCatalogFrame(options.doc ?? null);
+      if (frame) {
+        const response = await requestFromFrame(
+          win,
+          frame,
+          { type: "scan-catalog" },
+          "catalog-result"
+        );
+        const tasks = response?.tasks ?? [];
+        if (tasks.length) return tasks.map((task, index) => payloadToTask(task, index, win));
+      }
+      return [];
+    },
+    async openTask(task, context) {
+      if (context.signal?.aborted) return "skipped";
+      if (task.url) {
+        context.navigate(task.url);
+        return "opened";
+      }
+      const docs = collectChaoxingDocuments(context.doc ?? null);
+      for (const doc of docs) {
+        if (clickChaoxingCatalogTask(doc, context.win ?? null, task.l1_title)) return "opened";
+      }
+      const frame = findCatalogFrame(context.doc ?? null);
+      if (frame) {
+        const response = await requestFromFrame(
+          context.win ?? null,
+          frame,
+          { type: "open-task", title: task.l1_title },
+          "open-result",
+          1200
+        );
+        if (response?.opened) return "opened";
+      }
+      if (looksLikeStudentstudy(docs)) {
+        const { openWorkTimeoutMs } = context;
+        const result = await openChaoxingWork(context.doc ?? null, {
+          title: task.l1_title,
+          signal: context.signal,
+          logger: context.logger,
+          timeoutMs: openWorkTimeoutMs ?? 2e4
+        });
+        if (result === "opened") return "opened";
+        if (result === "aborted") return "skipped";
+        const contentFrame = findCatalogFrame(context.doc ?? null);
+        if (contentFrame) {
+          const response = await requestFromFrame(
+            context.win ?? null,
+            contentFrame,
+            { type: "open-work", title: task.l1_title },
+            "open-work-result",
+            22e3
+          );
+          if (response?.result === "opened") return "opened";
+        }
+        return "not_ready";
+      }
+      if (task._element?.isConnected) {
+        safeClick(task._element, context.win);
+        return "opened";
+      }
+      return "not_opened";
+    },
+    async solveCurrentPage(context) {
+      const rootDoc = context.doc ?? null;
+      let docs = collectChaoxingDocuments(rootDoc);
+      let exerciseDoc = docs.find((item) => item.querySelector(".TiMu")) ?? null;
+      if (!exerciseDoc && looksLikeStudentstudy(docs)) {
+        const opened = await openChaoxingWork(rootDoc, {
+          title: context.task?.l1_title,
+          signal: context.signal,
+          logger: context.logger,
+          timeoutMs: 2e4
+        });
+        if (opened === "opened") {
+          docs = collectChaoxingDocuments(rootDoc);
+          exerciseDoc = docs.find((item) => item.querySelector(".TiMu")) ?? null;
+        }
+      }
+      if (!exerciseDoc) {
+        return {
+          outcome: "skipped_unsupported",
+          reason: "学习通：当前页面未识别到题目（仅支持读取章节/练习页）"
+        };
+      }
+      const win = exerciseDoc.defaultView ?? context.win ?? null;
+      if (isExamPage(exerciseDoc, context.win ?? win)) {
+        return {
+          outcome: "skipped_unsupported",
+          reason: "学习通：检测到考试页，已跳过自动作答"
+        };
+      }
+      const { submitVerifyMs, secretMap, secretCodepoints } = context;
+      const questions = parseChaoxingQuestions(exerciseDoc, win, { secretMap, secretCodepoints });
+      const { summary, questionTypes } = chaoxingQuestionSummary(questions);
+      const submit = findChaoxingSubmitButton(exerciseDoc, win);
+      const reviewedMark = Boolean(
+        exerciseDoc.querySelector(".myAnswerBx, .correctAnswerBx")
+      );
+      const bodyText = exerciseDoc.body ? compactText3(exerciseDoc.body) : "";
+      const reviewed = reviewedMark || !submit && /查看已批阅|已完成|本次成绩/.test(bodyText);
+      if (reviewed) {
+        const harvested = harvestChaoxingAnswerCache(exerciseDoc, win);
+        if (harvested.size) {
+          saveChaoxingAnswers(Object.fromEntries(harvested));
+          context.logger?.info?.(
+            `学习通：已批阅视图缓存 ${harvested.size} 题答案（qid → 答案）`
+          );
+        }
+        context.logger?.info?.(`学习通：${summary}，页面已提交`);
+        return {
+          outcome: "already_done",
+          reason: `学习通：${summary}，页面已提交，不重复作答`,
+          question_types: questionTypes
+        };
+      }
+      if (!submit) {
+        return {
+          outcome: "skipped_unsupported",
+          reason: `学习通：${summary}，当前适配层只读，不自动作答`,
+          question_types: questionTypes
+        };
+      }
+      return solveChaoxingWork({
+        doc: exerciseDoc,
+        win: context.win ?? win,
+        signal: context.signal,
+        logger: context.logger,
+        askAi: context.askAi,
+        submitVerifyMs,
+        secretMap,
+        secretCodepoints
+      });
+    }
+  };
+
+  // src/platforms/unipus.ts
+  function pageKindOf(kind) {
+    if (kind === "sso") return "login";
+    if (kind === "ucloud_directory") return "catalog";
+    if (kind === "player_v2" || kind === "player_v3_shell" || kind === "player_v3_frame" || kind === "player_v3_quiz_frame") {
+      return "task";
+    }
+    return "other";
+  }
+  var unipusPlatform = {
+    id: "unipus",
+    displayName: "U校园",
+    hosts: ["unipus.cn"],
+    capabilities: {
+      scan: true,
+      study: true,
+      solve: true,
+      loginState: true,
+      supportedTaskKinds: ["video", "document", "quiz", "homework", "unknown"]
+    },
+    classifyPage(win, doc) {
+      return classifyPage(currentHref4(win), doc);
+    },
+    pageKind(win, doc) {
+      return pageKindOf(classifyPage(currentHref4(win), doc));
+    },
+    readLoginState(win) {
+      const token = readLiveToken(win);
+      return {
+        loggedIn: Boolean(token),
+        accountLabel: token ? "U校园账号" : "未登录",
+        source: "live",
+        updatedAt: Date.now()
+      };
+    },
+    catalogUrl(win, doc) {
+      return classifyPage(currentHref4(win), doc) === "ucloud_directory" ? currentHref4(win) : "";
+    },
+    async scanTasks(options) {
+      return scanTasks({
+        currentUnitOnly: options.currentUnitOnly,
+        doc: options.doc,
+        win: options.win,
+        signal: options.signal,
+        logger: options.logger
+      });
+    },
+    async openTask(task, context) {
+      return openCatalogTask(task, {
+        doc: context.doc,
+        win: context.win,
+        signal: context.signal,
+        logger: context.logger
+      });
+    }
+  };
+
+  // src/platforms/zhihuishuSecret.ts
+  var ZHS_SECRET_IV = "1g3qqdh4jvbskb9x";
+  var ZHS_EXAM_SECRET_KEY = "onbfhdyvz8x7otrp";
+  var ZHS_AI_SECRET_KEY = "hw2fdlwcj4cs1mx7";
+  function zhsTimestamp(nowMs) {
+    const ms = typeof nowMs === "number" && Number.isFinite(nowMs) ? nowMs : Date.now();
+    return Math.floor(ms / 1e3) * 1e3;
+  }
+  function getSubtleCrypto2() {
+    try {
+      const candidate = globalThis.crypto ?? (typeof window !== "undefined" ? window.crypto : void 0);
+      if (candidate?.subtle) return candidate.subtle;
+    } catch {
+    }
+    return null;
+  }
+  function keyBytes(key) {
+    const bytes = utf8Encode(key);
+    if (bytes.length !== 16) {
+      throw new Error(`智慧树 secretStr 密钥必须为 16 字节，实际 ${bytes.length}`);
+    }
+    return bytes;
+  }
+  function ivBytes() {
+    return utf8Encode(ZHS_SECRET_IV);
+  }
+  function pkcs7Pad(data) {
+    const pad = 16 - data.length % 16;
+    const out = new Uint8Array(data.length + pad);
+    out.set(data);
+    out.fill(pad, data.length);
+    return out;
+  }
+  async function aesCbcEncryptB64(plain, key) {
+    const data = utf8Encode(plain);
+    const subtle = getSubtleCrypto2();
+    if (subtle) {
+      try {
+        const cryptoKey = await subtle.importKey(
+          "raw",
+          keyBytes(key),
+          { name: "AES-CBC" },
+          false,
+          ["encrypt"]
+        );
+        const out2 = await subtle.encrypt(
+          { name: "AES-CBC", iv: ivBytes() },
+          cryptoKey,
+          data
+        );
+        return base64Encode(new Uint8Array(out2));
+      } catch {
+      }
+    }
+    const padded = pkcs7Pad(data);
+    const keyArr = keyBytes(key);
+    const iv = ivBytes();
+    const out = new Uint8Array(padded.length);
+    let prev = iv;
+    for (let offset = 0; offset < padded.length; offset += 16) {
+      const block = padded.subarray(offset, offset + 16);
+      const xored = new Uint8Array(16);
+      for (let i = 0; i < 16; i += 1) xored[i] = block[i] ^ prev[i];
+      const encrypted = aes128EcbEncrypt(xored, keyArr);
+      out.set(encrypted, offset);
+      prev = encrypted;
+    }
+    return base64Encode(out);
+  }
+  async function zhsSecretEncrypt(payload, key, dateFormate) {
+    const ts = zhsTimestamp(dateFormate);
+    const secretStr = await aesCbcEncryptB64(JSON.stringify(payload), key);
+    return { secretStr, dateFormate: ts };
+  }
+
+  // src/platforms/examloopApi.ts
+  var EXAMLOOP_PATH_RE = /^\/exam\/(\d+)\/(\d+)\/(\d+)\/(\d+)\/?$/;
+  var EXAM_PAPER_ID_RE = /(?:^|[?&#])examPaperId=(\d+)/;
+  function parseExamloopUrl(href) {
+    const raw = String(href ?? "").trim();
+    if (!raw) return null;
+    let pathname = raw;
+    let search = "";
+    try {
+      const url = new URL(raw);
+      pathname = url.pathname;
+      search = url.search;
+    } catch {
+      const queryAt = raw.indexOf("?");
+      if (queryAt >= 0) {
+        pathname = raw.slice(0, queryAt);
+        search = raw.slice(queryAt);
+      } else {
+        search = "";
+      }
+      const originCut = pathname.indexOf(".com");
+      if (originCut >= 0) pathname = pathname.slice(originCut + 4);
+    }
+    const path = EXAMLOOP_PATH_RE.exec(pathname);
+    if (!path) return null;
+    const paper = EXAM_PAPER_ID_RE.exec(search);
+    if (!paper) return null;
+    return {
+      examTestId: path[1],
+      courseId: path[2],
+      attempt: path[3],
+      segment4: path[4],
+      examPaperId: paper[1]
+    };
+  }
+  var EXAM_BASE = "https://studentexamtest.zhihuishu.com/gateway/t/v1";
+  var AI_BASE = "https://kg-ai-run.zhihuishu.com/run/gateway/t";
+  var DEFAULT_TIMEOUT_MS = 2e4;
+  function jsonOf(text) {
+    try {
+      return JSON.parse(text);
+    } catch {
+    }
+    const start = text.indexOf("{");
+    const end = text.lastIndexOf("}");
+    if (start >= 0 && end > start) {
+      try {
+        return JSON.parse(text.slice(start, end + 1));
+      } catch {
+      }
+    }
+    return void 0;
+  }
+  function aiKnowledgeIdOf(entry) {
+    const raw = String(entry.segment4 ?? "").trim();
+    if (/^\d+$/.test(raw) && raw.length <= 15) return Number(raw);
+    return raw;
+  }
+  var ExamloopApiClient = class {
+    transport;
+    timeoutMs;
+    constructor(options = {}) {
+      this.transport = options.transport ?? gmRequestPromise;
+      this.timeoutMs = Math.max(1e3, Math.trunc(options.timeoutMs ?? DEFAULT_TIMEOUT_MS));
+    }
+    async request(family, path, payload, method) {
+      const key = family === "exam" ? ZHS_EXAM_SECRET_KEY : ZHS_AI_SECRET_KEY;
+      const base = family === "exam" ? EXAM_BASE : AI_BASE;
+      let params;
+      try {
+        params = await zhsSecretEncrypt(payload, key);
+      } catch (error) {
+        return {
+          ok: false,
+          status: 0,
+          code: -1,
+          message: "",
+          data: null,
+          error: `secretStr 加密失败：${error instanceof Error ? error.message : String(error)}`
+        };
+      }
+      const okCode = family === "exam" ? 0 : 200;
+      let response;
+      try {
+        if (method === "GET") {
+          const url = `${base}/${path}?secretStr=${encodeURIComponent(params.secretStr)}&dateFormate=${params.dateFormate}`;
+          response = await this.transport({ method: "GET", url, timeout: this.timeoutMs });
+        } else {
+          response = await this.transport({
+            method: "POST",
+            url: `${base}/${path}`,
+            headers: { "Content-Type": "application/json;charset=UTF-8" },
+            data: JSON.stringify(params),
+            timeout: this.timeoutMs
+          });
+        }
+      } catch (error) {
+        return {
+          ok: false,
+          status: 0,
+          code: -1,
+          message: "",
+          data: null,
+          error: error instanceof Error ? error.message : String(error)
+        };
+      }
+      const body = jsonOf(String(response.text ?? ""));
+      const code = body && typeof body === "object" && "code" in body ? Number(body.code) : Number.NaN;
+      const message = body && typeof body === "object" && "message" in body ? String(body.message ?? "") : "";
+      const data = body && typeof body === "object" && "data" in body ? body.data ?? null : null;
+      const statusOk = response.status >= 200 && response.status < 300;
+      return {
+        ok: statusOk && Number.isFinite(code) && code === okCode,
+        status: response.status,
+        code: Number.isFinite(code) ? code : -1,
+        message,
+        data: data ?? null
+      };
+    }
+    /** 打开考试（live 首开；已提交卷幂等性未知 → 调用方先 sheet 探活）。 */
+    openExam(entry) {
+      return this.request(
+        "exam",
+        "exam/user/openExam",
+        { examTestId: entry.examTestId, examPaperId: entry.examPaperId, courseId: entry.courseId },
+        "POST"
+      );
+    }
+    /** 心跳（fuckZHS 每 10s 一次，防超时挂卷）。 */
+    updateUserUsedTime(entry, heartbeatTime = 10) {
+      return this.request(
+        "exam",
+        "exam/user/updateUserUsedTime",
+        { examTestId: entry.examTestId, examPaperId: entry.examPaperId, heartbeatTime },
+        "POST"
+      );
+    }
+    /** 试卷结构（partSheetVos → questionSheetVos）。 */
+    async getExamSheetInfo(entry) {
+      const result = await this.request(
+        "exam",
+        "exam/user/getExamSheetInfo",
+        { examTestId: entry.examTestId, examPaperId: entry.examPaperId },
+        "GET"
+      );
+      const parts = Array.isArray(result.data) ? result.data : Array.isArray(result.data?.partSheetVos) ? result.data.partSheetVos ?? [] : null;
+      return { ...result, data: parts };
+    }
+    /** 题目详情（content HTML + optionVos）；version 可为 null（阅读子题，实证服务端接受）。 */
+    getExamQuestionInfo(entry, questionId, version) {
+      return this.request(
+        "exam",
+        "question/getExamQuestionInfo",
+        { examTestId: entry.examTestId, examPaperId: entry.examPaperId, questionId, version },
+        "GET"
+      );
+    }
+    /** 保存单题答案（多选 `#@#` 连接选项 id）。 */
+    saveAnswer(entry, questionId, answer) {
+      return this.request(
+        "exam",
+        "answer/saveAnswer",
+        {
+          recruitId: entry.courseId,
+          examTestId: entry.examTestId,
+          examPaperId: entry.examPaperId,
+          questionId,
+          dataVos: null,
+          answer
+        },
+        "POST"
+      );
+    }
+    /** 交卷（courseType 8；aiKnlowledgeId 先透传 segment4，失败由调用方降 0 重试）。 */
+    submitExam(entry, aiKnlowledgeId = aiKnowledgeIdOf(entry)) {
+      return this.request(
+        "exam",
+        "exam/user/submit",
+        {
+          examTestId: entry.examTestId,
+          courseId: entry.courseId,
+          courseType: 8,
+          examPaperId: entry.examPaperId,
+          aiKnlowledgeId
+        },
+        "POST"
+      );
+    }
+    /** 考试任务详情（AI 族 GET）：data.task.classId 为考试任务族 classId。 */
+    taskDetailByTestId(examTestId) {
+      return this.request("ai", "tch/task/task-detail-by-testId", { examTestId }, "GET");
+    }
+    /** 每知识点考试卷查询（AI 族 POST；自定义任务返回全 null）。 */
+    questionsPaper(params) {
+      return this.request(
+        "ai",
+        "stu/exam/questions-paper",
+        {
+          scMapId: String(params.courseId),
+          courseId: String(params.classId),
+          classId: String(params.classId),
+          knowledgeId: String(params.knowledgeId)
+        },
+        "POST"
+      );
+    }
+  };
+  function flattenSheetParts(parts) {
+    const out = [];
+    for (const part of parts ?? []) {
+      for (const entry of part.questionSheetVos ?? []) {
+        if (entry && entry.questionId !== void 0 && entry.questionId !== null) out.push(entry);
+      }
+    }
+    return out;
+  }
+  function answerableSheetEntries(entries) {
+    const parentIds = new Set(
+      entries.filter((entry) => entry.parentId !== void 0 && entry.parentId !== null).map((entry) => String(entry.parentId))
+    );
+    return entries.filter((entry) => !parentIds.has(String(entry.questionId)));
+  }
+
+  // src/platforms/examloop.ts
+  var LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+  var MAX_PROMPT_QUESTIONS3 = 60;
+  var DEFAULT_HEARTBEAT_MS2 = 1e4;
+  var DEFAULT_DOM_SETTLE_MS = 2e3;
+  var DEFAULT_SUBMIT_VERIFY_MS3 = 8e3;
+  var EXAMLOOP_TYPE_BY_CODE = {
+    1: "single_choice",
+    2: "multiple_choice",
+    14: "true_false"
+  };
+  function isExamloopExamPage(doc, win) {
+    const targetWin = win ?? doc?.defaultView ?? null;
+    return parseExamloopUrl(currentHref4(targetWin)) !== null;
+  }
+  function delay3(ms) {
+    return new Promise((resolve) => {
+      setTimeout(resolve, Math.max(0, ms));
+    });
+  }
+  function defaultSleep(ms) {
+    return delay3(ms);
+  }
+  function interQuestionSleepMs() {
+    return 3e3 + Math.floor(Math.random() * 2e3);
+  }
+  function classOf4(el) {
+    if (!el) return "";
+    const cls = el.className;
+    if (typeof cls === "string") return cls;
+    if (cls && typeof cls === "object" && "baseVal" in cls) {
+      return String(cls.baseVal ?? "");
+    }
+    return "";
+  }
+  var HTML_ENTITIES = [
+    [/&nbsp;/gi, " "],
+    [/&amp;/gi, "&"],
+    [/&lt;/gi, "<"],
+    [/&gt;/gi, ">"],
+    [/&quot;/gi, '"'],
+    [/&#39;/gi, "'"],
+    [/&#x27;/gi, "'"]
+  ];
+  function stripExamHtml(html) {
+    let text = String(html ?? "").replace(/<[^>]*>/g, " ").replace(/&#\d+;/g, " ");
+    for (const [pattern, replacement] of HTML_ENTITIES) text = text.replace(pattern, replacement);
+    return text.replace(/\s+/g, " ").trim();
+  }
+  function elementDisabled(el) {
+    if (!el) return true;
+    return el.disabled === true || el.hasAttribute("disabled") || el.getAttribute("aria-disabled") === "true";
+  }
+  function answerTextOf(value) {
+    if (typeof value === "string") return value.trim();
+    if (typeof value === "number") return String(value);
+    if (typeof value === "boolean") return value ? "对" : "错";
+    if (Array.isArray(value)) return answerTextOf(value[0]);
+    return "";
+  }
+  function stripAnswerPrefix(text) {
+    return text.replace(/^\s*(?:[A-Za-z][.．、,:：)）]\s*|[（(][A-Za-z][)）]\s*)/, "").trim();
+  }
+  function matchOptionIndex(text, options) {
+    if (!text) return null;
+    const byId = options.findIndex((option) => option.id === text);
+    if (byId >= 0) return byId;
+    const core = stripAnswerPrefix(text).toLowerCase();
+    if (core.length >= 2) {
+      const byText = options.findIndex(
+        (option) => option.text.toLowerCase() === core || option.text.toLowerCase().includes(core)
+      );
+      if (byText >= 0) return byText;
+    }
+    const letter = text.toUpperCase().match(/^[（(]?([A-Z])[)）.．、,:：\s]?$/)?.[1];
+    if (letter) {
+      const index = options.findIndex((option) => option.letter === letter);
+      if (index >= 0) return index;
+    }
+    return null;
+  }
+  function matchSingleAnswer(value, options) {
+    const text = answerTextOf(value);
+    if (!text) return null;
+    const index = matchOptionIndex(text, options);
+    return index === null ? null : [options[index].id];
+  }
+  function matchMultipleAnswer(value, options) {
+    const ids = [];
+    const push = (index) => {
+      if (index >= 0 && !ids.includes(options[index].id)) ids.push(options[index].id);
+    };
+    const parts = Array.isArray(value) ? value : [value];
+    for (const part of parts) {
+      const text = answerTextOf(part);
+      if (!text) continue;
+      const letters = text.toUpperCase().replace(/[^A-Z]/g, "");
+      if (letters.length >= 2 && /^[A-Za-z](?:[\s,，、;；|/]*[A-Za-z])*$/.test(text)) {
+        for (const letter of letters) {
+          push(options.findIndex((option) => option.letter === letter));
+        }
+        continue;
+      }
+      const tokens2 = text.split(/[#@#,，、;；|\s/]+/).filter(Boolean);
+      if (tokens2.length > 1) {
+        for (const token of tokens2) push(matchOptionIndex(token, options) ?? -1);
+        continue;
+      }
+      push(matchOptionIndex(text, options) ?? -1);
+    }
+    if (!ids.length) return null;
+    return options.filter((option) => ids.includes(option.id)).map((option) => option.id);
+  }
+  var TRUE_POSITIVE_RE = /^(?:对|正确|是|true|t|yes|y|√|✓)$/i;
+  var TRUE_NEGATIVE_RE = /^(?:错|错误|不正确|不对|否|false|f|no|×|✗|x)$/i;
+  function matchTrueFalseAnswer(value, options) {
+    const raw = Array.isArray(value) ? value[0] : value;
+    const text = typeof raw === "boolean" ? raw ? "对" : "错" : answerTextOf(raw).toLowerCase();
+    if (!text || !options.length) return null;
+    const positive = TRUE_POSITIVE_RE.test(text);
+    const negative = TRUE_NEGATIVE_RE.test(text);
+    const normalize = (t) => t.replace(/[。.!！\s]/g, "").toLowerCase();
+    const cores = options.map((option) => normalize(option.text));
+    if (positive && !negative) {
+      const index = cores.findIndex((core) => TRUE_POSITIVE_RE.test(core));
+      if (index >= 0) return [options[index].id];
+    }
+    if (negative && !positive) {
+      const index = cores.findIndex((core) => TRUE_NEGATIVE_RE.test(core));
+      if (index >= 0) return [options[index].id];
+    }
+    if (/^[ab]$/i.test(text)) {
+      const index = text.toUpperCase() === "A" ? 0 : 1;
+      return index < options.length ? [options[index].id] : null;
+    }
+    if (/不正确|不对|不是|错误|错|false|no/i.test(text)) {
+      return options.length > 1 ? [options[1].id] : null;
+    }
+    if (/正确|对|是|true|yes/i.test(text)) return [options[0].id];
+    return null;
+  }
+  function resolveExamAnswer(value, question) {
+    if (!question.options.length) return null;
+    if (question.type === "multiple_choice") return matchMultipleAnswer(value, question.options);
+    if (question.type === "true_false") return matchTrueFalseAnswer(value, question.options);
+    return matchSingleAnswer(value, question.options);
+  }
+  function shapeForPrompt(items) {
+    return items.map((item) => ({
+      id: item.id,
+      index: 0,
+      type: item.type,
+      typeText: "",
+      title: item.title,
+      options: item.options.map((option, index) => ({
+        index,
+        letter: option.letter,
+        text: option.text,
+        element: null,
+        clickTarget: null
+      })),
+      inputs: [],
+      root: null
+    }));
+  }
+  async function askExamAiBatch(items, options) {
+    if (!options.askAi) return { error: "未配置 AI，无法自动作答" };
+    const shaped = shapeForPrompt(items);
+    let raw;
+    try {
+      raw = await options.askAi(buildQuizPrompt(shaped));
+    } catch (error) {
+      return { error: `AI 调用失败：${error instanceof Error ? error.message : String(error)}` };
+    }
+    if (options.signal?.aborted) return { error: "已停止" };
+    if (!raw || !String(raw).trim()) return { error: "AI 未返回内容" };
+    const payload = extractQuizJson(String(raw));
+    if (payload === void 0) return { error: "AI 返回内容无法解析为 JSON" };
+    const normalized = normalizeQuizAiPayload(payload, shaped);
+    if (normalized.refused) return { error: "AI 拒答（题目可能乱码或超出能力范围）" };
+    const missing = items.filter((item) => !normalized.answers.has(item.id));
+    if (missing.length === items.length) return { error: "AI 返回中没有可用的题目答案" };
+    return { map: normalized.answers };
+  }
+  async function runExamloopApiRoute(entry, options) {
+    const client = new ExamloopApiClient({ transport: options.request });
+    const sheet = await client.getExamSheetInfo(entry);
+    if (!sheet.ok || !sheet.data?.length) return null;
+    const all = flattenSheetParts(sheet.data);
+    const answerable = answerableSheetEntries(all);
+    if (!answerable.length) return null;
+    const pending = answerable.filter((item) => Number(item.answerState ?? 0) !== 2);
+    if (!pending.length) {
+      return {
+        outcome: "already_done",
+        reason: `试卷已全部作答提交（${answerable.length} 题 answerState=2）`,
+        answered: 0,
+        total: answerable.length,
+        route: "api"
+      };
+    }
+    const unsupported = pending.filter((item) => !EXAMLOOP_TYPE_BY_CODE[Number(item.questionType)]);
+    if (unsupported.length) {
+      return {
+        outcome: "skipped_unsupported",
+        reason: `examloop 试卷包含 ${unsupported.length} 道未适配题型（仅支持单选/多选/判断，未作答未提交）`,
+        answered: 0,
+        total: pending.length,
+        route: "api"
+      };
+    }
+    if (!options.askAi) {
+      return {
+        outcome: "skipped_no_ai",
+        reason: "未配置 AI，无法自动作答考试（请先在设置中配置大模型）",
+        answered: 0,
+        total: pending.length,
+        route: "api"
+      };
+    }
+    const opened = await client.openExam(entry);
+    if (!opened.ok) {
+      options.logger?.warn?.(
+        `examloop：openExam 失败（code ${opened.code}${opened.error ? `，${opened.error}` : ""}），回退 DOM 路线`
+      );
+      return null;
+    }
+    const heartbeatMs = Math.max(1e3, Math.trunc(options.heartbeatMs ?? DEFAULT_HEARTBEAT_MS2));
+    const timer = setInterval(() => {
+      void client.updateUserUsedTime(entry).catch(() => void 0);
+    }, heartbeatMs);
+    const onAbort = () => clearInterval(timer);
+    options.signal?.addEventListener?.("abort", onAbort, { once: true });
+    const sleep2 = options.sleep ?? defaultSleep;
+    let answered = 0;
+    const failed = [];
+    try {
+      for (let start = 0; start < pending.length; start += MAX_PROMPT_QUESTIONS3) {
+        const batch = pending.slice(start, start + MAX_PROMPT_QUESTIONS3);
+        if (options.signal?.aborted) {
+          return { outcome: "error", reason: "已停止", answered, route: "api" };
+        }
+        const items = [];
+        const passageCache = /* @__PURE__ */ new Map();
+        for (const sheetEntry of batch) {
+          if (options.signal?.aborted) break;
+          const info = await client.getExamQuestionInfo(
+            entry,
+            sheetEntry.questionId,
+            sheetEntry.version ?? null
+          );
+          if (!info.ok || !info.data) {
+            failed.push(String(sheetEntry.questionId));
+            continue;
+          }
+          let passage = "";
+          if (sheetEntry.parentId !== void 0 && sheetEntry.parentId !== null) {
+            const parentId = String(sheetEntry.parentId);
+            if (!passageCache.has(parentId)) {
+              const parentInfo = await client.getExamQuestionInfo(entry, sheetEntry.parentId, null);
+              passageCache.set(
+                parentId,
+                parentInfo.ok && parentInfo.data ? stripExamHtml(String(parentInfo.data.content ?? "")) : ""
+              );
+            }
+            passage = passageCache.get(parentId) ?? "";
+          }
+          const type = EXAMLOOP_TYPE_BY_CODE[Number(sheetEntry.questionType)] ?? EXAMLOOP_TYPE_BY_CODE[Number(info.data.questionType ?? 0)];
+          const content = stripExamHtml(String(info.data.content ?? ""));
+          const questionOptions = (info.data.optionVos ?? []).filter((option) => option.id !== void 0 && option.id !== null).map((option, index) => ({
+            id: String(option.id),
+            letter: LETTERS[index] ?? String(index + 1),
+            text: stripExamHtml(String(option.content ?? ""))
+          }));
+          if (!type || questionOptions.length < 2) {
+            failed.push(String(sheetEntry.questionId));
+            continue;
+          }
+          items.push({
+            id: String(sheetEntry.questionId),
+            type,
+            title: passage ? `${passage}
+【子题】${content}` : content,
+            options: questionOptions,
+            sourceQuestionId: sheetEntry.questionId
+          });
+        }
+        if (!items.length) {
+          return {
+            outcome: "error",
+            reason: `examloop：本批 ${batch.length} 题详情全部获取失败，未提交`,
+            answered,
+            route: "api"
+          };
+        }
+        const ai = await askExamAiBatch(items, options);
+        if (!ai.map || ai.error) {
+          return {
+            outcome: "error",
+            reason: `${ai.error ?? "AI 未返回有效答案"}${answered ? `（已保存 ${answered} 题，未提交）` : ""}`,
+            answered,
+            route: "api"
+          };
+        }
+        for (let index = 0; index < items.length; index += 1) {
+          const item = items[index];
+          if (options.signal?.aborted) {
+            return { outcome: "error", reason: "已停止", answered, route: "api" };
+          }
+          const value = ai.map.get(item.id);
+          const ids = resolveExamAnswer(value, item);
+          if (!ids?.length) {
+            failed.push(item.id);
+            continue;
+          }
+          const saved = await client.saveAnswer(
+            entry,
+            item.sourceQuestionId ?? item.id,
+            ids.join("#@#")
+          );
+          if (!saved.ok) {
+            failed.push(item.id);
+            continue;
+          }
+          answered += 1;
+          const remaining = pending.length - (start + index + 1);
+          if (remaining > 0) await sleep2(interQuestionSleepMs());
+        }
+      }
+      if (failed.length) {
+        return {
+          outcome: "error",
+          reason: `有 ${failed.length} 题未能保存（${failed.slice(0, 8).join(", ")}${failed.length > 8 ? "…" : ""}），未提交`,
+          answered,
+          route: "api"
+        };
+      }
+      let submitted = await client.submitExam(entry, aiKnowledgeIdOf(entry));
+      if (!submitted.ok) {
+        options.logger?.warn?.(
+          `examloop：submit 失败（code ${submitted.code}${submitted.error ? `，${submitted.error}` : ""}），aiKnlowledgeId 降 0 重试`
+        );
+        submitted = await client.submitExam(entry, 0);
+      }
+      if (!submitted.ok) {
+        return {
+          outcome: "error",
+          reason: `已作答 ${answered} 题但提交失败（code ${submitted.code}），请手动确认是否交卷`,
+          answered,
+          route: "api"
+        };
+      }
+      options.logger?.info?.(`examloop：已作答并提交 ${answered} 题（API 路线）`);
+      return {
+        outcome: "done",
+        reason: `已作答并提交 ${answered} 题`,
+        answered,
+        total: pending.length,
+        route: "api"
+      };
+    } finally {
+      clearInterval(timer);
+      options.signal?.removeEventListener?.("abort", onAbort);
+    }
+  }
+  var EXAMLOOP_AREA_SELECTOR = ".question-area-content";
+  var EXAMLOOP_BANNER_CLASS_RE = /bg-\[#fff7e6\]/;
+  var EXAMLOOP_SUBMITTED_RE = /试卷已提交|作答已停止/;
+  var EXAMLOOP_TYPE_TEXT_RE = /^(?:单选题|多选题|判断题)$/;
+  function currentArea(doc) {
+    try {
+      return doc.querySelector(EXAMLOOP_AREA_SELECTOR);
+    } catch {
+      return null;
+    }
+  }
+  function examloopTiles(doc) {
+    let buttons = [];
+    try {
+      buttons = [...doc.querySelectorAll(".grid.grid-cols-7 > button")];
+    } catch {
+      buttons = [];
+    }
+    if (!buttons.length) {
+      try {
+        buttons = [...doc.querySelectorAll('button[class*="size-[44px]"]')];
+      } catch {
+        buttons = [];
+      }
+    }
+    return buttons;
+  }
+  function examloopTileState(tile) {
+    const cls = classOf4(tile);
+    if (/bg-green-light/.test(cls)) return "correct";
+    if (/bg-red-light/.test(cls)) return "wrong";
+    if (/bg-mainBg\/10/.test(cls)) return "answered";
+    if (/bg-mainBg/.test(cls) && /text-white/.test(cls)) return "current";
+    return "todo";
+  }
+  function examloopOptionSelected(option) {
+    const roots = [option.badge, option.element];
+    for (const root of roots) {
+      if (!root) continue;
+      try {
+        if (root.getAttribute("aria-checked") === "true" || root.getAttribute("aria-selected") === "true" || root.getAttribute("aria-pressed") === "true") {
+          return true;
+        }
+      } catch {
+      }
+      const cls = classOf4(root);
+      if (/bg-mainBg/.test(cls) && /text-white/.test(cls)) return true;
+    }
+    return false;
+  }
+  function examloopSubmittedBanner(doc) {
+    let divs = [];
+    try {
+      divs = [...doc.querySelectorAll("div")];
+    } catch {
+      return false;
+    }
+    return divs.some(
+      (div) => EXAMLOOP_BANNER_CLASS_RE.test(classOf4(div)) && EXAMLOOP_SUBMITTED_RE.test(quizText(div))
+    );
+  }
+  function examloopSubmitButton(doc) {
+    const header = doc.querySelector("header");
+    const scopes = header ? [header, doc] : [doc];
+    for (const scope of scopes) {
+      let buttons = [];
+      try {
+        buttons = [...scope.querySelectorAll("button")];
+      } catch {
+        continue;
+      }
+      const found = buttons.find(
+        (button) => /提交试卷/.test(quizText(button)) && !elementDisabled(button)
+      );
+      if (found) return found;
+    }
+    return null;
+  }
+  function parseExamloopDomQuestion(area) {
+    let typeText = "";
+    let number = "";
+    let headers = [];
+    try {
+      headers = [...area.querySelectorAll("div")].filter((div) => {
+        const cls = classOf4(div);
+        return /mb-\[16px\]/.test(cls) && /items-center/.test(cls);
+      });
+    } catch {
+      headers = [];
+    }
+    for (const header of headers) {
+      let spans = [];
+      try {
+        spans = [...header.querySelectorAll("span")];
+      } catch {
+        continue;
+      }
+      for (const span of spans) {
+        const text = quizText(span);
+        if (EXAMLOOP_TYPE_TEXT_RE.test(text)) {
+          typeText = text;
+          break;
+        }
+        if (!number && /^\d+(?:\.\d+)?、?$/.test(text)) number = text;
+      }
+      if (typeText) break;
+    }
+    let title = "";
+    let stems = [];
+    try {
+      stems = [...area.querySelectorAll("div")].filter((div) => /mb-\[32px\]/.test(classOf4(div)));
+    } catch {
+      stems = [];
+    }
+    if (stems.length) title = quizText(stems[0]);
+    let passage = "";
+    try {
+      const passageEl = [...area.querySelectorAll("div")].find(
+        (div) => /font-AP-65/.test(classOf4(div))
+      );
+      if (passageEl) passage = quizText(passageEl);
+    } catch {
+      passage = "";
+    }
+    let labels = [];
+    try {
+      labels = [...area.querySelectorAll("label")].filter((label) => {
+        const cls = classOf4(label);
+        return /flex/.test(cls) && /items-center/.test(cls);
+      });
+    } catch {
+      labels = [];
+    }
+    const options = [];
+    labels.forEach((label, index) => {
+      let badge = null;
+      try {
+        badge = label.querySelector("div");
+      } catch {
+        badge = null;
+      }
+      const badgeText = badge ? quizText(badge) : "";
+      let spanText = "";
+      try {
+        spanText = quizText(label.querySelector("span") ?? label);
+      } catch {
+        spanText = "";
+      }
+      const text = spanText || quizText(label).replace(badgeText, "").trim() || badgeText;
+      if (!text) return;
+      options.push({
+        letter: badgeText || (LETTERS[index] ?? String(index + 1)),
+        text,
+        element: label,
+        badge
+      });
+    });
+    if (!title && !options.length) return null;
+    let type;
+    if (typeText === "单选题") type = "single_choice";
+    else if (typeText === "多选题") type = "multiple_choice";
+    else if (typeText === "判断题") type = "true_false";
+    else if (options.length === 2) {
+      const normalized = options.map((option) => option.text.replace(/[。.!！\s]/g, ""));
+      const posTrue = normalized.some((text) => TRUE_POSITIVE_RE.test(text));
+      const negTrue = normalized.some((text) => TRUE_NEGATIVE_RE.test(text));
+      type = posTrue && negTrue ? "true_false" : "unsupported";
+    } else {
+      type = "unsupported";
+    }
+    return { number, typeText, type, passage, title, options };
+  }
+  async function gotoExamloopTile(doc, win, tile, options) {
+    const before = currentArea(doc);
+    const textBefore = before ? quizText(before) : "";
+    safeClick(tile, win);
+    const deadline = Date.now() + Math.max(200, Math.trunc(options.domSettleMs ?? DEFAULT_DOM_SETTLE_MS));
+    while (Date.now() < deadline) {
+      await delay3(60);
+      const area = currentArea(doc);
+      if (area && quizText(area) !== textBefore) return area;
+    }
+    return currentArea(doc);
+  }
+  async function selectExamloopOption(option, win) {
+    if (examloopOptionSelected(option)) return true;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      safeClick(option.element, win);
+      await delay3(80);
+      if (examloopOptionSelected(option)) return true;
+    }
+    return examloopOptionSelected(option);
+  }
+  function findExamloopConfirmDialog(doc, win) {
+    let candidates = [];
+    try {
+      candidates = [...doc.querySelectorAll('.el-overlay, .el-modal-dialog, [role="dialog"]')];
+    } catch {
+      return null;
+    }
+    for (const root of candidates) {
+      if (!isReallyVisible(root, win)) continue;
+      let buttons = [];
+      try {
+        buttons = [...root.querySelectorAll("button")];
+      } catch {
+        continue;
+      }
+      const button = buttons.find((candidate) => {
+        const label = quizText(candidate).replace(/\s+/g, "");
+        return /^(?:确定|确认|提交|好的)$/.test(label) && !elementDisabled(candidate);
+      });
+      if (button) return { root, button };
+    }
+    return null;
+  }
+  function examloopSubmitSucceeded(doc, win, submit) {
+    if (examloopSubmittedBanner(doc)) return true;
+    if (submit && (!submit.isConnected || elementDisabled(submit) || !isReallyVisible(submit, win))) {
+      return true;
+    }
+    return false;
+  }
+  async function waitForExamloopSubmit(doc, win, submit, waitMs) {
+    const deadline = Date.now() + Math.max(0, Math.trunc(waitMs));
+    let confirmed = false;
+    while (Date.now() <= deadline) {
+      if (!confirmed) {
+        const dialog2 = findExamloopConfirmDialog(doc, win);
+        if (dialog2) {
+          safeClick(dialog2.button, win);
+          confirmed = true;
+          await delay3(80);
+          continue;
+        }
+      }
+      if (examloopSubmitSucceeded(doc, win, submit)) return { confirmed, success: true };
+      await delay3(80);
+    }
+    const dialog = findExamloopConfirmDialog(doc, win);
+    if (dialog) {
+      safeClick(dialog.button, win);
+      confirmed = true;
+      await delay3(80);
+    }
+    return { confirmed, success: examloopSubmitSucceeded(doc, win, submit) };
+  }
+  async function runExamloopDomRoute(doc, win, options) {
+    const area = currentArea(doc);
+    if (!area) {
+      return {
+        outcome: "error",
+        reason: "examloop：未找到题目区（.question-area-content），API 与 DOM 路线均不可用",
+        route: "dom"
+      };
+    }
+    if (examloopSubmittedBanner(doc)) {
+      return { outcome: "already_done", reason: "试卷已提交（页面横幅）", route: "dom" };
+    }
+    const tiles = examloopTiles(doc);
+    const actionable = tiles.filter((tile) => {
+      const state = examloopTileState(tile);
+      return state === "todo" || state === "current";
+    });
+    if (!tiles.length) {
+      return {
+        outcome: "error",
+        reason: "examloop：未找到答题卡 tile，无法循页",
+        route: "dom"
+      };
+    }
+    if (!actionable.length) {
+      return { outcome: "already_done", reason: "答题卡全部已作答/已判分", route: "dom" };
+    }
+    if (!options.askAi) {
+      return {
+        outcome: "skipped_no_ai",
+        reason: "未配置 AI，无法自动作答考试（请先在设置中配置大模型）",
+        total: actionable.length,
+        route: "dom"
+      };
+    }
+    const collected = [];
+    for (const tile of actionable) {
+      if (options.signal?.aborted) return { outcome: "error", reason: "已停止", route: "dom" };
+      const nextArea = await gotoExamloopTile(doc, win, tile, options);
+      const question = nextArea ? parseExamloopDomQuestion(nextArea) : null;
+      if (question) collected.push({ tile, question });
+    }
+    const unsupported = collected.filter((item) => item.question.type === "unsupported");
+    if (unsupported.length) {
+      return {
+        outcome: "skipped_unsupported",
+        reason: `examloop DOM 路线包含 ${unsupported.length} 道未适配题型（徽章题型未识别，未作答未提交）`,
+        total: actionable.length,
+        route: "dom"
+      };
+    }
+    if (!collected.length) {
+      return {
+        outcome: "error",
+        reason: "examloop DOM 路线：答题卡 tile 未能解析出任何题目",
+        route: "dom"
+      };
+    }
+    const aiItems = collected.map(({ tile, question }, position) => ({
+      id: `d${quizText(tile) || String(position)}`,
+      type: question.type === "unsupported" ? "single_choice" : question.type,
+      title: question.passage ? `${question.passage}
+【子题】${question.title}` : question.title,
+      options: question.options.map((option, index) => ({
+        id: String(index),
+        letter: option.letter || (LETTERS[index] ?? String(index + 1)),
+        text: option.text
+      }))
+    }));
+    let answered = 0;
+    const failed = [];
+    for (let start = 0; start < aiItems.length; start += MAX_PROMPT_QUESTIONS3) {
+      const batch = aiItems.slice(start, start + MAX_PROMPT_QUESTIONS3);
+      if (options.signal?.aborted) return { outcome: "error", reason: "已停止", answered, route: "dom" };
+      const ai = await askExamAiBatch(batch, options);
+      if (!ai.map || ai.error) {
+        return {
+          outcome: "error",
+          reason: `${ai.error ?? "AI 未返回有效答案"}${answered ? `（已填 ${answered} 题，未提交）` : ""}`,
+          answered,
+          route: "dom"
+        };
+      }
+      for (let index = 0; index < batch.length; index += 1) {
+        const item = batch[index];
+        const globalIndex = start + index;
+        const target = collected[globalIndex];
+        if (options.signal?.aborted) return { outcome: "error", reason: "已停止", answered, route: "dom" };
+        if (!target) {
+          failed.push(item.id);
+          continue;
+        }
+        const nextArea = await gotoExamloopTile(doc, win, target.tile, options);
+        const question = nextArea ? parseExamloopDomQuestion(nextArea) : null;
+        if (!question) {
+          failed.push(quizText(target.tile) || item.id);
+          continue;
+        }
+        const value = ai.map.get(item.id);
+        const ids = resolveExamAnswer(value, item);
+        if (!ids?.length) {
+          failed.push(quizText(target.tile) || item.id);
+          continue;
+        }
+        let ok = true;
+        for (const id of ids) {
+          const option = question.options[Number(id)];
+          if (!option) {
+            ok = false;
+            break;
+          }
+          const selected = await selectExamloopOption(option, win);
+          if (!selected) {
+            ok = false;
+            break;
+          }
+        }
+        if (ok) answered += 1;
+        else failed.push(quizText(target.tile) || item.id);
+      }
+    }
+    if (failed.length) {
+      return {
+        outcome: "error",
+        reason: `有 ${failed.length} 题未能填入页面（${failed.slice(0, 8).join(", ")}），未提交`,
+        answered,
+        route: "dom"
+      };
+    }
+    const submit = examloopSubmitButton(doc);
+    if (!submit) {
+      return {
+        outcome: "error",
+        reason: `已填 ${answered} 题，但未找到可用的「提交试卷」按钮，请手动提交`,
+        answered,
+        route: "dom"
+      };
+    }
+    if (options.signal?.aborted) return { outcome: "error", reason: "已停止", answered, route: "dom" };
+    safeClick(submit, win);
+    const verify = await waitForExamloopSubmit(
+      doc,
+      win,
+      submit,
+      options.submitVerifyMs ?? DEFAULT_SUBMIT_VERIFY_MS3
+    );
+    if (!verify.success) {
+      return {
+        outcome: "error",
+        reason: `已填 ${answered} 题并点击提交，但未检测到提交成功状态，请手动确认是否交卷`,
+        answered,
+        route: "dom"
+      };
+    }
+    options.logger?.info?.(
+      `examloop：已作答并提交 ${answered} 题（DOM 路线）${verify.confirmed ? "（已确认提交弹窗）" : ""}`
+    );
+    return {
+      outcome: "done",
+      reason: `已作答并提交 ${answered} 题`,
+      answered,
+      total: actionable.length,
+      route: "dom"
+    };
+  }
+  async function solveExamloopPage(options) {
+    const doc = options.doc ?? null;
+    const win = options.win ?? doc?.defaultView ?? null;
+    if (options.signal?.aborted) return { outcome: "error", reason: "已停止" };
+    if (!doc) return { outcome: "error", reason: "无法定位当前文档" };
+    const entry = parseExamloopUrl(currentHref4(win));
+    if (entry) {
+      const apiResult = await runExamloopApiRoute(entry, options);
+      if (apiResult) return apiResult;
+      options.logger?.info?.("examloop：API 路线不可用，回退 DOM 路线");
+    } else {
+      options.logger?.info?.("examloop：URL 无段式 ID，使用 DOM 路线");
+    }
+    return runExamloopDomRoute(doc, win, options);
+  }
+
+  // src/platforms/docTriage.ts
+  var AI_BASE2 = "https://kg-ai-run.zhihuishu.com/run/gateway/t";
+  var DEFAULT_TIMEOUT_MS2 = 2e4;
+  var DEFAULT_INTERVAL_MS = 1500;
+  var DEFAULT_DOM_SETTLE_MS2 = 1200;
+  var LEARN_PAGE_RE = /learnPage\/(\d{15,})\/(\d{15,})\/(\d{2,})/;
+  var LONG_ID_RE = /^\d{15,}$/;
+  var CLASS_ID_RE = /^\d{2,}$/;
+  function parseLearnPageLeafUrl(href) {
+    const match = LEARN_PAGE_RE.exec(String(href ?? ""));
+    if (!match) return null;
+    return { courseId: match[1], knowledgeId: match[2], classId: match[3] };
+  }
+  function activeLeafDocIds(doc) {
+    let element = null;
+    try {
+      element = doc?.querySelector(".section-item-collapse-info.active") ?? null;
+    } catch {
+      return {};
+    }
+    if (!element) return {};
+    const out = {};
+    for (const attr5 of [...element.attributes]) {
+      const value = String(attr5.value ?? "").trim();
+      const name = attr5.name.toLowerCase();
+      if (/knowledge|node/.test(name)) {
+        if (LONG_ID_RE.test(value)) out.knowledgeId ??= value;
+      } else if (/course|scmap/.test(name)) {
+        if (LONG_ID_RE.test(value)) out.courseId ??= value;
+      } else if (/class/.test(name)) {
+        if (CLASS_ID_RE.test(value)) out.classId ??= value;
+      }
+    }
+    return out;
+  }
+  function resolveDocLeafIds(doc, win) {
+    const fromUrl = parseLearnPageLeafUrl(currentHref4(win));
+    const fromLeaf = activeLeafDocIds(doc);
+    const courseId = fromUrl?.courseId && LONG_ID_RE.test(fromUrl.courseId) ? fromUrl.courseId : fromLeaf.courseId && LONG_ID_RE.test(fromLeaf.courseId) ? fromLeaf.courseId : "";
+    const knowledgeId = fromUrl?.knowledgeId && LONG_ID_RE.test(fromUrl.knowledgeId) ? fromUrl.knowledgeId : fromLeaf.knowledgeId && LONG_ID_RE.test(fromLeaf.knowledgeId) ? fromLeaf.knowledgeId : "";
+    const classId = fromUrl?.classId && CLASS_ID_RE.test(fromUrl.classId) ? fromUrl.classId : fromLeaf.classId && CLASS_ID_RE.test(fromLeaf.classId) ? fromLeaf.classId : "";
+    if (!courseId || !knowledgeId || !classId) return null;
+    return {
+      courseId,
+      knowledgeId,
+      classId,
+      source: fromUrl ? "url" : "active-leaf"
+    };
+  }
+  function isZhihuishuLearnHost(host) {
+    return host.endsWith("zhihuishu.com") || host.endsWith("polymas.com");
+  }
+  function channelOf(detail) {
+    const raw = detail.channel ?? detail.distributeChannel ?? detail.channelType;
+    const num = Number(raw);
+    return Number.isFinite(num) ? num : 0;
+  }
+  function bucketResourceDetail(detail) {
+    if (!detail || typeof detail !== "object") return "other";
+    const dist = Number(detail.resourcesDataType ?? 0);
+    if (dist === 3 || dist === 2) return "video";
+    if (dist === 6 || dist === 12) return "external";
+    if (dist === 23) return channelOf(detail) === 7 ? "other" : "external";
+    if (dist === 1) return "text";
+    if (dist === 4) return "office";
+    return "other";
+  }
+  function toDocResource(item) {
+    if (!item || typeof item !== "object") return null;
+    const record = item;
+    const detail = record.resourcesDetail ?? record.detail ?? null;
+    if (!detail || typeof detail !== "object") return null;
+    const uid = String(detail.resourcesUid ?? record.resourcesUid ?? "").trim();
+    if (!uid) return null;
+    return {
+      uid,
+      name: String(detail.resourcesName ?? record.resourcesName ?? "").trim(),
+      bucket: bucketResourceDetail(detail),
+      studyStatus: Number(record.studyStatus ?? 0) || 0
+    };
+  }
+  function parseResourceList(data) {
+    const record = data && typeof data === "object" ? data : {};
+    const raw = Array.isArray(record.resourceList) ? record.resourceList : Array.isArray(record.list) ? record.list : Array.isArray(data) ? data : [];
+    const out = [];
+    for (const item of raw) {
+      const entry = toDocResource(item);
+      if (entry) out.push(entry);
+    }
+    return out;
+  }
+  function countBuckets(entries) {
+    const counts = {
+      external: 0,
+      text: 0,
+      office: 0,
+      video: 0,
+      other: 0
+    };
+    for (const entry of entries) counts[entry.bucket] += 1;
+    return counts;
+  }
+  function bucketsText(counts) {
+    const parts = [];
+    if (counts.external) parts.push(`外链 ${counts.external}`);
+    if (counts.text) parts.push(`文本 ${counts.text}`);
+    if (counts.office) parts.push(`pdf/ppt ${counts.office}`);
+    if (counts.video) parts.push(`视频 ${counts.video}`);
+    if (counts.other) parts.push(`其他 ${counts.other}`);
+    return parts.length ? parts.join("、") : "无资源";
+  }
+  function jsonOf2(text) {
+    try {
+      return JSON.parse(text);
+    } catch {
+    }
+    const start = text.indexOf("{");
+    const end = text.lastIndexOf("}");
+    if (start >= 0 && end > start) {
+      try {
+        return JSON.parse(text.slice(start, end + 1));
+      } catch {
+      }
+    }
+    return void 0;
+  }
+  async function aiRequest(transport, path, payload, timeoutMs) {
+    let params;
+    try {
+      params = await zhsSecretEncrypt(payload, ZHS_AI_SECRET_KEY);
+    } catch (error) {
+      return {
+        ok: false,
+        status: 0,
+        code: -1,
+        data: null,
+        error: `secretStr 加密失败：${error instanceof Error ? error.message : String(error)}`
+      };
+    }
+    let response;
+    try {
+      response = await transport({
+        method: "POST",
+        url: `${AI_BASE2}/${path}`,
+        headers: { "Content-Type": "application/json;charset=UTF-8" },
+        data: JSON.stringify(params),
+        timeout: timeoutMs
+      });
+    } catch (error) {
+      return {
+        ok: false,
+        status: 0,
+        code: -1,
+        data: null,
+        error: error instanceof Error ? error.message : String(error)
+      };
+    }
+    const body = jsonOf2(String(response.text ?? ""));
+    const code = body && "code" in body ? Number(body.code) : Number.NaN;
+    const statusOk = response.status >= 200 && response.status < 300;
+    return {
+      ok: statusOk && Number.isFinite(code) && code === 200,
+      status: response.status,
+      code: Number.isFinite(code) ? code : -1,
+      data: body && "data" in body ? body.data ?? null : null
+    };
+  }
+  function knowledgeProgressOf(data, knowledgeId) {
+    const themes = data?.cakeThemeList;
+    if (!Array.isArray(themes)) return null;
+    for (const theme of themes) {
+      const list = theme?.knowledgeList;
+      if (!Array.isArray(list)) continue;
+      for (const knowledge of list) {
+        const record = knowledge;
+        if (String(record.knowledgeId ?? "") === knowledgeId) {
+          const progress = Number(record.studyProgress);
+          return Number.isFinite(progress) ? progress : null;
+        }
+      }
+    }
+    return null;
+  }
+  function resourceCardElements(doc) {
+    try {
+      return [...doc?.querySelectorAll(".resources-list > *") ?? []];
+    } catch {
+      return [];
+    }
+  }
+  async function triageDocumentLeaf(options) {
+    const doc = options.doc ?? null;
+    const win = options.win ?? doc?.defaultView ?? null;
+    const logger = options.logger;
+    const transport = options.request ?? gmRequestPromise;
+    const timeoutMs = Math.max(1e3, Math.trunc(options.timeoutMs ?? DEFAULT_TIMEOUT_MS2));
+    const intervalMs = Math.max(0, Math.trunc(options.intervalMs ?? DEFAULT_INTERVAL_MS));
+    const domSettleMs = Math.max(0, Math.trunc(options.domSettleMs ?? DEFAULT_DOM_SETTLE_MS2));
+    const sleep2 = options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+    if (options.signal?.aborted) return { kind: "error", reason: "已停止" };
+    const href = currentHref4(win);
+    const notApplicable = {
+      kind: "not_applicable",
+      reason: "非智慧树 learnPage 页面，不做文档分诊"
+    };
+    if (!isZhihuishuLearnHost(hostOf(href))) return notApplicable;
+    const ids = resolveDocLeafIds(doc, win);
+    if (!ids) {
+      const learnPageShaped = pathOf(href).includes("learnPage") || Boolean(doc?.querySelector(".section-item-collapse-info"));
+      if (!learnPageShaped) return notApplicable;
+      return {
+        kind: "not_ready",
+        reason: "智慧树 learnPage 页面但未能定位 courseId/knowledgeId/classId（URL 或活动叶子），暂不做文档分诊"
+      };
+    }
+    logger?.info?.(
+      `文档分诊：courseId=${ids.courseId} knowledgeId=${ids.knowledgeId}（来源 ${ids.source}）`
+    );
+    const listed = await aiRequest(
+      transport,
+      "resources/list-knowledge-resource",
+      { courseId: ids.courseId, classId: ids.classId, knowledgeId: ids.knowledgeId },
+      timeoutMs
+    );
+    if (!listed.ok) {
+      const cards = resourceCardElements(doc);
+      if (!cards.length) {
+        return {
+          kind: "skipped",
+          reason: `文档分诊：list-knowledge-resource 不可用（code ${listed.code}${listed.error ? `，${listed.error}` : ""}）且页面无 .resources-list 资源卡`
+        };
+      }
+      logger?.warn?.(
+        `文档分诊：list-knowledge-resource 不可用（code ${listed.code}），回退 DOM 兜底点击 ${cards.length} 张资源卡`
+      );
+      for (const card of cards) {
+        try {
+          safeClick(card, win);
+        } catch {
+        }
+      }
+      if (domSettleMs > 0) await sleep2(domSettleMs);
+      if (options.signal?.aborted) return { kind: "error", reason: "已停止" };
+      return {
+        kind: "done",
+        reason: `文档分诊（DOM 兜底）：已点击 ${cards.length} 张资源卡，站方点击处理应已发出 completed/study 上报`,
+        buckets: null
+      };
+    }
+    const entries = parseResourceList(listed.data);
+    if (!entries.length) {
+      return { kind: "skipped", reason: "文档分诊：资源列表为空，无可标记资源" };
+    }
+    const counts = countBuckets(entries);
+    logger?.info?.(`文档分诊：共 ${entries.length} 个资源（${bucketsText(counts)}）`);
+    if (counts.video > 0) {
+      return {
+        kind: "video",
+        reason: `文档分诊：命中视频资源 ${counts.video} 个，交回播放路线`,
+        buckets: counts
+      };
+    }
+    if (entries.every((entry) => entry.studyStatus === 1)) {
+      const basic = await aiRequest(
+        transport,
+        "knowledge-study/course-basic",
+        { courseId: ids.courseId, classId: ids.classId },
+        timeoutMs
+      );
+      const progress = basic.ok ? knowledgeProgressOf(basic.data, ids.knowledgeId) : null;
+      return {
+        kind: "already_done",
+        reason: progress === 100 ? `文档分诊：知识点进度 ${progress}% 且 ${entries.length} 个资源 studyStatus 全为 1` : `文档分诊：${entries.length} 个资源 studyStatus 全为 1`,
+        buckets: counts
+      };
+    }
+    const markable = entries.filter(
+      (entry) => (entry.bucket === "external" || entry.bucket === "text" || entry.bucket === "office") && entry.studyStatus !== 1
+    );
+    if (!markable.length) {
+      return {
+        kind: "skipped",
+        reason: `文档分诊：无未完成的标记类资源（${bucketsText(counts)}）`,
+        buckets: counts
+      };
+    }
+    logger?.info?.(`文档分诊：开始标记 ${markable.length} 个资源（间隔 ${intervalMs}ms）`);
+    let okCount = 0;
+    let failCount = 0;
+    for (let index = 0; index < markable.length; index += 1) {
+      const resource = markable[index];
+      if (options.signal?.aborted) return { kind: "error", reason: "已停止" };
+      const completed = await aiRequest(
+        transport,
+        "studyRecord/completed",
+        {
+          courseId: ids.courseId,
+          knowledgeId: ids.knowledgeId,
+          classId: ids.classId,
+          resourcesUid: resource.uid,
+          watchUId: 1
+        },
+        timeoutMs
+      );
+      if (completed.ok) {
+        okCount += 1;
+        await aiRequest(
+          transport,
+          "studyRecord/study",
+          {
+            courseId: ids.courseId,
+            resourceId: resource.uid,
+            knowledgeId: ids.knowledgeId,
+            source: 1,
+            studyFileType: 2
+          },
+          timeoutMs
+        ).catch(() => void 0);
+      } else {
+        failCount += 1;
+        logger?.warn?.(
+          `文档分诊：completed 失败（${resource.name || resource.uid}，code ${completed.code}）`
+        );
+      }
+      if (index < markable.length - 1 && intervalMs > 0) await sleep2(intervalMs);
+    }
+    if (options.signal?.aborted) return { kind: "error", reason: "已停止" };
+    if (okCount === 0) {
+      return {
+        kind: "skipped",
+        reason: `文档分诊：${markable.length} 个资源的 completed 上报全部失败，API 标记不可用`,
+        buckets: counts
+      };
+    }
+    const recheck = await aiRequest(
+      transport,
+      "resources/list-knowledge-resource",
+      { courseId: ids.courseId, classId: ids.classId, knowledgeId: ids.knowledgeId },
+      timeoutMs
+    );
+    const failureNote = failCount > 0 ? `，${failCount} 个失败` : "";
+    if (recheck.ok) {
+      const after = parseResourceList(recheck.data);
+      const pending = after.filter((entry) => entry.studyStatus !== 1);
+      if (after.length && !pending.length) {
+        return {
+          kind: "done",
+          reason: `文档分诊：已上报 ${okCount}/${markable.length} 个资源完成${failureNote}，复查全部 studyStatus=1`,
+          buckets: counts
+        };
+      }
+      return {
+        kind: "done",
+        reason: `文档分诊：服务端已收 ${okCount}/${markable.length} 个 completed 上报${failureNote}（UI 勾可能滞后——completed→studyStatus 翻转可能滞后/日级聚合，不以勾为准）`,
+        buckets: counts
+      };
+    }
+    return {
+      kind: "done",
+      reason: `文档分诊：已上报 ${okCount}/${markable.length} 个资源完成${failureNote}（复查列表不可用，不以勾为准）`,
+      buckets: counts
+    };
+  }
+
   // src/platforms/linkPlatform.ts
   function hasVisibleMatch(doc, win, selector) {
     if (!doc) return false;
@@ -31616,6 +34082,15 @@ ${q.text}`;
       },
       async solveCurrentPage(context) {
         if (context.signal?.aborted) return { outcome: "error", reason: "已停止" };
+        if (isExamloopExamPage(context.doc ?? null, context.win ?? null)) {
+          return solveExamloopPage({
+            doc: context.doc,
+            win: context.win,
+            signal: context.signal,
+            logger: context.logger,
+            askAi: context.askAi
+          });
+        }
         if (isExamPage(context.doc ?? null, context.win ?? null)) {
           return {
             outcome: "skipped_unsupported",
@@ -31630,6 +34105,27 @@ ${q.text}`;
             await new Promise((resolve) => setTimeout(resolve, 500));
             kind = inferTaskKind(context.doc ?? null, context.win ?? null);
             if (kind !== "unknown") break;
+          }
+        }
+        if (kind === "unknown") {
+          const triage = await triageDocumentLeaf({
+            doc: context.doc ?? null,
+            win: context.win ?? null,
+            signal: context.signal,
+            logger: context.logger
+          });
+          if (triage.kind === "video") {
+            kind = "video";
+          } else if (triage.kind === "done") {
+            return { outcome: "done", reason: triage.reason };
+          } else if (triage.kind === "already_done") {
+            return { outcome: "already_done", reason: triage.reason };
+          } else if (triage.kind === "error") {
+            return { outcome: "error", reason: triage.reason };
+          } else if (triage.kind === "not_applicable") {
+            return { outcome: "skipped_unsupported", reason: unsupportedReason(config, kind) };
+          } else {
+            return { outcome: "skipped_unsupported", reason: triage.reason };
           }
         }
         if (kind === "video") {
@@ -31900,7 +34396,8 @@ ${q.text}`;
     quizReason: "知到当前页面题型暂未适配（仅支持选择/判断/填空）",
     documentReason: "知到文档/课件任务暂未适配，请手动阅读",
     capabilities: {
-      supportedTaskKinds: ["video", "quiz", "homework"]
+      // 'document'：AI 智慧课程文档/外链叶经 docTriage API 分诊批量标记完成
+      supportedTaskKinds: ["video", "quiz", "homework", "document"]
     }
   });
 
@@ -37475,7 +39972,7 @@ ${q.text}`;
   // src/index.ts
   var VERSION = (() => {
     try {
-      return true ? "1.0.0-rc.14" : "1.0.0-rc.1";
+      return true ? "1.0.0-rc.15" : "1.0.0-rc.1";
     } catch {
       return "1.0.0-rc.1";
     }
