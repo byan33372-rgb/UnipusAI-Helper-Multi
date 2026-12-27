@@ -4,6 +4,16 @@
 
 ---
 
+## Userscript v1.0.0-rc.18（2026-12-27）
+
+文档分诊 AI 族网关路径修复 + rc.17 误判分诊真机闭环：
+
+- `[fix]` docTriage AI 族网关路径漏 `stu/` 服务前缀：真机 Blind Dates 叶验证时分诊日志 `list-knowledge-resource 不可用（code -1）` 降级 DOM 兜底；页内探针复现网关实际回 **404**（响应体无 `code` 字段 → aiRequest 归一为 -1）。对照 fuckZHS 实证正确路径 `run/gateway/t/stu/resources/list-knowledge-resource`、`stu/knowledge-study/course-basic`、`stu/studyRecord/completed`、`stu/studyRecord/study`，docTriage.ts 五处调用点全部补齐前缀；修复后真机探针 `code 200 OK`，并证实 Blind Dates 资源服务端 `studyStatus=1`（rc.17 的 DOM 兜底点卡上报本就生效，树勾未亮只是 UI 刷新滞后）
+- `[verified]` rc.17 误判分诊真机闭环：Blind Dates 叶批量复跑，日志链「文档分诊（来源 url）→ DOM 兜底点卡 → 已完成 → 全部已选任务处理完成」；同页 rc.16 旧标签对照仍为「已跳过：题型暂未适配」
+- `[test]` 网关 `stu/` 前缀回归钉 1 项（全部请求 URL 断言前缀）；全量 `npm run check` 973/973 通过（21 个测试文件）
+
+---
+
 ## Userscript v1.0.0-rc.17（2026-12-27）
 
 文档叶真机验证收尾（Blind Dates 叶竞态回归）：

@@ -100,16 +100,16 @@ function endpointOf(url: string): string {
 
 function respondFor(call: FakeCall, state: DocApiState, listCount: number): unknown {
   switch (call.endpoint) {
-    case 'resources/list-knowledge-resource': {
+    case 'stu/resources/list-knowledge-resource': {
       const list =
         listCount <= 1 ? (state.resourceList ?? []) : (state.afterList ?? state.resourceList ?? []);
       return { code: state.listCode ?? 200, message: '', data: { resourceList: list } };
     }
-    case 'studyRecord/completed':
+    case 'stu/studyRecord/completed':
       return { code: state.completedCode ?? 200, message: '', data: null };
-    case 'studyRecord/study':
+    case 'stu/studyRecord/study':
       return { code: 200, message: '', data: null };
-    case 'knowledge-study/course-basic':
+    case 'stu/knowledge-study/course-basic':
       if (state.basicProgress === null) return { code: 500, message: 'err', data: null };
       return {
         code: 200,
@@ -171,7 +171,7 @@ function makeDocAdapter(state: DocApiState = {}): { adapter: GmAdapter; calls: F
         } catch {
           call.payload = null;
         }
-        if (call.endpoint === 'resources/list-knowledge-resource') {
+        if (call.endpoint === 'stu/resources/list-knowledge-resource') {
           listCount += 1;
           if (listCount === 1) state.onFirstList?.(call);
         }
@@ -296,7 +296,7 @@ describe('docTriage · resourcesDataType 分桶', () => {
     expect(decision.kind).toBe('video');
     expect(decision.buckets).toEqual({ external: 2, text: 1, office: 1, video: 1, other: 0 });
     // 视频桶优先：不标记任何资源
-    expect(callsOf(calls, 'studyRecord/completed')).toHaveLength(0);
+    expect(callsOf(calls, 'stu/studyRecord/completed')).toHaveLength(0);
   });
 });
 
@@ -329,7 +329,7 @@ describe('docTriage · API 分诊与批量标记', () => {
     expect(decision.kind).toBe('done');
     expect(decision.reason).toContain('复查全部 studyStatus=1');
 
-    const completed = callsOf(calls, 'studyRecord/completed');
+    const completed = callsOf(calls, 'stu/studyRecord/completed');
     expect(completed).toHaveLength(2);
     expect(completed[0].payload).toEqual({
       courseId: COURSE_ID,
@@ -348,7 +348,7 @@ describe('docTriage · API 分诊与批量标记', () => {
       expect(call.payload!.watchUId).toBe(1);
     }
     // 伴 study 上报（外链点击同构）
-    const study = callsOf(calls, 'studyRecord/study');
+    const study = callsOf(calls, 'stu/studyRecord/study');
     expect(study).toHaveLength(2);
     expect(study[0].payload).toEqual({
       courseId: COURSE_ID,
@@ -373,9 +373,33 @@ describe('docTriage · API 分诊与批量标记', () => {
     const decision = await triageDocumentLeaf(triageOptions(context));
     expect(decision.kind).toBe('already_done');
     expect(decision.reason).toContain('100');
-    expect(callsOf(calls, 'studyRecord/completed')).toHaveLength(0);
-    expect(callsOf(calls, 'studyRecord/study')).toHaveLength(0);
-    expect(callsOf(calls, 'knowledge-study/course-basic')).toHaveLength(1);
+    expect(callsOf(calls, 'stu/studyRecord/completed')).toHaveLength(0);
+    expect(callsOf(calls, 'stu/studyRecord/study')).toHaveLength(0);
+    expect(callsOf(calls, 'stu/knowledge-study/course-basic')).toHaveLength(1);
+  });
+
+  it('routes every gateway request through the stu/ service prefix', async () => {
+    // 真机 404 根因（rc.18 路径修复）：AI 族网关路径漏了 stu/ 服务前缀
+    // （fuckZHS 实证 run/gateway/t/stu/resources/list-knowledge-resource），
+    // 整族 404 → code -1 → 永远降级 DOM 兜底。钉住前缀防路径漂移。
+    const context = createWindow('<div>Blind Dates</div>');
+    const { adapter, calls } = makeDocAdapter({
+      resourceList: [
+        resource(6, 1, { uid: '2096891231815413906', name: 'wikihow' }),
+        resource(1, 2, { uid: '222', studyStatus: 1 }),
+      ],
+      afterList: [
+        resource(6, 1, { uid: '2096891231815413906', studyStatus: 1 }),
+        resource(1, 2, { uid: '222', studyStatus: 1 }),
+      ],
+    });
+    setGmAdapterForTest(adapter);
+    const decision = await triageDocumentLeaf(triageOptions(context));
+    expect(decision.kind).toBe('done');
+    expect(calls.length).toBeGreaterThanOrEqual(3);
+    for (const call of calls) {
+      expect(call.url).toMatch(/kg-ai-run\.zhihuishu\.com\/run\/gateway\/t\/stu\//);
+    }
   });
 
   it('falls back to resource-level already_done when course-basic fails', async () => {
@@ -387,7 +411,7 @@ describe('docTriage · API 分诊与批量标记', () => {
     setGmAdapterForTest(adapter);
     const decision = await triageDocumentLeaf(triageOptions(context));
     expect(decision.kind).toBe('already_done');
-    expect(callsOf(calls, 'studyRecord/completed')).toHaveLength(0);
+    expect(callsOf(calls, 'stu/studyRecord/completed')).toHaveLength(0);
   });
 
   it('hands a video-bearing leaf back to the playback route', async () => {
@@ -403,7 +427,7 @@ describe('docTriage · API 分诊与批量标记', () => {
     const decision = await triageDocumentLeaf(triageOptions(context));
     expect(decision.kind).toBe('video');
     expect(decision.buckets?.video).toBe(1);
-    expect(callsOf(calls, 'studyRecord/completed')).toHaveLength(0);
+    expect(callsOf(calls, 'stu/studyRecord/completed')).toHaveLength(0);
   });
 
   it('reports done with a lag note when completed 200 but studyStatus never flips', async () => {
@@ -424,7 +448,7 @@ describe('docTriage · API 分诊与批量标记', () => {
     expect(decision.kind).toBe('done');
     expect(decision.reason).toContain('滞后');
     expect(decision.reason).not.toContain('already');
-    expect(callsOf(calls, 'studyRecord/completed')).toHaveLength(2);
+    expect(callsOf(calls, 'stu/studyRecord/completed')).toHaveLength(2);
   });
 
   it('skips without guessing when the list API fails and no cards exist', async () => {
@@ -434,7 +458,7 @@ describe('docTriage · API 分诊与批量标记', () => {
     const decision = await triageDocumentLeaf(triageOptions(context));
     expect(decision.kind).toBe('skipped');
     expect(decision.reason).toContain('list-knowledge-resource');
-    expect(callsOf(calls, 'studyRecord/completed')).toHaveLength(0);
+    expect(callsOf(calls, 'stu/studyRecord/completed')).toHaveLength(0);
   });
 
   it('is not_ready (no network) when leaf ids cannot be resolved', async () => {
@@ -456,8 +480,8 @@ describe('docTriage · API 分诊与批量标记', () => {
     const decision = await triageDocumentLeaf(triageOptions(context));
     expect(decision.kind).toBe('skipped');
     expect(decision.reason).toContain('全部失败');
-    expect(callsOf(calls, 'studyRecord/completed')).toHaveLength(2);
-    expect(callsOf(calls, 'studyRecord/study')).toHaveLength(0);
+    expect(callsOf(calls, 'stu/studyRecord/completed')).toHaveLength(2);
+    expect(callsOf(calls, 'stu/studyRecord/study')).toHaveLength(0);
   });
 
   it('is not_applicable outside zhihuishu learn hosts', async () => {
@@ -498,7 +522,7 @@ describe('docTriage · DOM 兜底', () => {
     expect(decision.reason).toContain('4');
     expect(clicks).toBe(4);
     // API 不可用 → 无 completed 调用（点击由站方处理发上报）
-    expect(callsOf(calls, 'studyRecord/completed')).toHaveLength(0);
+    expect(callsOf(calls, 'stu/studyRecord/completed')).toHaveLength(0);
   });
 });
 
@@ -537,7 +561,7 @@ describe('linkPlatform · unknown 叶文档分诊集成', () => {
     });
     expect(result.outcome).toBe('done');
     expect(result.reason).toContain('文档分诊');
-    expect(callsOf(calls, 'studyRecord/completed')).toHaveLength(2);
+    expect(callsOf(calls, 'stu/studyRecord/completed')).toHaveLength(2);
   }, 15_000);
 
   it('triages a doc leaf mis-inferred as quiz instead of skipping', async () => {
@@ -561,7 +585,7 @@ describe('linkPlatform · unknown 叶文档分诊集成', () => {
       task: null,
     });
     expect(result.outcome).toBe('done');
-    expect(callsOf(calls, 'studyRecord/completed')).toHaveLength(2);
+    expect(callsOf(calls, 'stu/studyRecord/completed')).toHaveLength(2);
   }, 15_000);
 
   it('keeps the original skipped_unsupported reason off learnPage hosts', async () => {
@@ -622,7 +646,7 @@ describe('linkPlatform · unknown 叶文档分诊集成', () => {
     });
     expect(result.outcome).toBe('done');
     // triage 跑过（list 拉过）但没抢走标记
-    expect(callsOf(calls, 'resources/list-knowledge-resource').length).toBeGreaterThanOrEqual(1);
-    expect(callsOf(calls, 'studyRecord/completed')).toHaveLength(0);
+    expect(callsOf(calls, 'stu/resources/list-knowledge-resource').length).toBeGreaterThanOrEqual(1);
+    expect(callsOf(calls, 'stu/studyRecord/completed')).toHaveLength(0);
   }, 15_000);
 });

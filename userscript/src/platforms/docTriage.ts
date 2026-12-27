@@ -43,7 +43,11 @@ import { ZHS_AI_SECRET_KEY, zhsSecretEncrypt } from './zhihuishuSecret';
 // 常量与类型
 // --------------------------------------------------------------------------- //
 
-/** AI 课程族网关（kg-ai-run，AI 密钥；examloopApi 同族）。 */
+/**
+ * AI 课程族网关（kg-ai-run，AI 密钥；examloopApi 同族）。
+ * 路径必须带 `stu/` 服务前缀（fuckZHS 实证 + 真机 404→200 校准）：
+ * 漏前缀时网关回 404（无 code 字段 → aiRequest 归一为 code -1）。
+ */
 const AI_BASE = 'https://kg-ai-run.zhihuishu.com/run/gateway/t';
 const DEFAULT_TIMEOUT_MS = 20000;
 /** completed 上报间隔（侦察建议 1-2s）。 */
@@ -452,7 +456,7 @@ export async function triageDocumentLeaf(options: DocTriageOptions): Promise<Doc
   // 2) 资源列表
   const listed = await aiRequest(
     transport,
-    'resources/list-knowledge-resource',
+    'stu/resources/list-knowledge-resource',
     { courseId: ids.courseId, classId: ids.classId, knowledgeId: ids.knowledgeId },
     timeoutMs,
   );
@@ -506,7 +510,7 @@ export async function triageDocumentLeaf(options: DocTriageOptions): Promise<Doc
   if (entries.every((entry) => entry.studyStatus === 1)) {
     const basic = await aiRequest(
       transport,
-      'knowledge-study/course-basic',
+      'stu/knowledge-study/course-basic',
       { courseId: ids.courseId, classId: ids.classId },
       timeoutMs,
     );
@@ -543,7 +547,7 @@ export async function triageDocumentLeaf(options: DocTriageOptions): Promise<Doc
     if (options.signal?.aborted) return { kind: 'error', reason: '已停止' };
     const completed = await aiRequest(
       transport,
-      'studyRecord/completed',
+      'stu/studyRecord/completed',
       {
         courseId: ids.courseId,
         knowledgeId: ids.knowledgeId,
@@ -558,7 +562,7 @@ export async function triageDocumentLeaf(options: DocTriageOptions): Promise<Doc
       // 伴 study 上报（与站方点卡行为同构；失败不影响 completed 语义）
       await aiRequest(
         transport,
-        'studyRecord/study',
+        'stu/studyRecord/study',
         {
           courseId: ids.courseId,
           resourceId: resource.uid,
@@ -589,7 +593,7 @@ export async function triageDocumentLeaf(options: DocTriageOptions): Promise<Doc
   // 6) 双源判定：重拉列表（翻转可能滞后——不以勾为准）
   const recheck = await aiRequest(
     transport,
-    'resources/list-knowledge-resource',
+    'stu/resources/list-knowledge-resource',
     { courseId: ids.courseId, classId: ids.classId, knowledgeId: ids.knowledgeId },
     timeoutMs,
   );
