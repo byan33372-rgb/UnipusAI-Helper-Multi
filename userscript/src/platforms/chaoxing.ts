@@ -1,21 +1,39 @@
 /**
- * 学习通 / 超星（chaoxing）只读适配层。
+ * 学习通 / 超星（chaoxing）适配层：目录扫描 + work/练习自动作答。
  *
  * 学习通课程页的章节列表与练习内容都在 iframe 里：
  * - 练习页的嵌套 iframe 同源，可直接递归读取题目；
  * - 课程目录 iframe（`#frame_content-zj`）对顶层 JS 不可访问，需要注入 iframe 工作器，
  *   通过 postMessage 把章节列表回传给顶层（`@match` 已覆盖 `*.chaoxing.com`）。
  *
- * 当前不做自动作答/提交：返回 already_done（已提交）或 skipped_unsupported（只读），
- * 避免把「读取」误当成「完成」。
+ * 作答（rc.15，DOM 路线，见 chaoxingSolver.ts）：
+ * - `solveCurrentPage` 三态分诊：作答页（`a.btnSubmit`「提交」）→ 自动作答；
+ *   已批阅/已完成（`.myAnswerBx` 等）→ already_done 并按 qId 缓存答案；
+ *   壳/未识别（无 `.TiMu`，如实践作业文档提交活动）→ skipped_unsupported；
+ * - 作答前先 `isExamPage` 硬拦截考试卷（只覆盖 workA/doHomeWorkNew 家族）；
+ * - studentstudy 壳页上 work iframe 未挂载时，走「章节测验 tab → jobid 壳 →
+ *   frame_content work 页」点击链（`openChaoxingWork`，ktoken/enc 一次性凭据
+ *   不能存深链）；iframe 工作器新增 `open-work` 消息类型。
  */
 
 import { isReallyVisible, safeClick } from '../browser/domUtils';
 import type { PageKind } from '../browser/playerDetect';
 import type { CatalogTask } from '../types/models';
 import { compactText, hashTaskId, statusFromText } from './dom';
+import { isExamPage } from './examGuard';
 import { hasVisiblePasswordForm, readPageLoginState } from './login';
 import { currentHref, pathOf, routeOf } from './url';
+import {
+  collectChaoxingDocuments,
+  findChaoxingSubmitButton,
+  harvestChaoxingAnswerCache,
+  looksLikeStudentstudy,
+  openChaoxingWork,
+  parseChaoxingQuestions,
+  saveChaoxingAnswers,
+  solveChaoxingWork,
+  type ChaoxingParsedQuestion,
+} from './chaoxingSolver';
 import type {
   PlatformAdapter,
   PlatformLoginState,
@@ -42,28 +60,6 @@ interface CatalogPayload {
   url: string;
 }
 
-/** 递归收集当前页与同源 iframe 文档（学习通章节/练习都在 iframe 里）。 */
-function collectReadableDocuments(root: Document | null): Document[] {
-  const result: Document[] = [];
-  const seen = new Set<Document>();
-  const walk = (doc: Document | null, depth: number): void => {
-    if (!doc || seen.has(doc) || depth > 4) return;
-    seen.add(doc);
-    result.push(doc);
-    for (const frame of doc.querySelectorAll('iframe')) {
-      let child: Document | null = null;
-      try {
-        child = frame.contentDocument;
-      } catch {
-        child = null;
-      }
-      if (child?.body) walk(child, depth + 1);
-    }
-  };
-  walk(root, 0);
-  return result;
-}
-
 function pageKindFrom(win: Window | null, doc: Document | null): PlatformPageKind {
   if (!doc && !win) return 'other';
   const href = currentHref(win);
@@ -72,9 +68,9 @@ function pageKindFrom(win: Window | null, doc: Document | null): PlatformPageKin
   if (LOGIN_PATH_RE.test(href) || hasVisiblePasswordForm(doc, win)) return 'login';
   if (TASK_PATH_RE.test(route)) return 'task';
   if (CATALOG_PATH_RE.test(route)) return 'catalog';
-  // 兜底：iframe 里已经渲染出题目容器时按任务页处理
-  const docs = collectReadableDocuments(doc);
-  if (docs.some((item) => item.querySelector('.TiMu, .Zy_TItle'))) return 'task';
+  // 兜底：iframe 里已经渲染出题目容器/提交按钮时按任务页处理
+  const docs = collectChaoxingDocuments(doc);
+  if (docs.some((item) => item.querySelector('.TiMu, .Zy_TItle, .btnSubmit'))) return 'task';
   return 'other';
 }
 
@@ -225,7 +221,14 @@ function requestFromFrame<T>(
     const handler = (event: MessageEvent): void => {
       if (event.source !== target) return;
       const data = event.data as
-        | { source?: string; type?: string; requestId?: string; tasks?: CatalogPayload[]; opened?: boolean }
+        | {
+            source?: string;
+            type?: string;
+            requestId?: string;
+            tasks?: CatalogPayload[];
+            opened?: boolean;
+            result?: string;
+          }
         | null;
       if (!data || data.source !== BRIDGE_SOURCE || data.type !== responseType) return;
       if (data.requestId !== requestId) return;
@@ -248,7 +251,7 @@ function requestFromFrame<T>(
 
 const installedWorkers = new WeakSet<Window>();
 
-/** 注入到课程目录 iframe 内：接收顶层扫描/打开请求，回传章节列表。 */
+/** 注入到课程目录 iframe 内：接收顶层扫描/打开请求，回传章节列表；`open-work` 在 worker 文档内走点击链。 */
 export function installChaoxingIframeWorker(win: Window, doc: Document): void {
   if (installedWorkers.has(win)) return;
   installedWorkers.add(win);
@@ -258,7 +261,8 @@ export function installChaoxingIframeWorker(win: Window, doc: Document): void {
       | null;
     if (!data || data.source !== BRIDGE_SOURCE) return;
     if (event.source !== win.parent) return;
-    const origin = event.origin === 'null' ? '*' : event.origin;
+    // 不透明源（'null'）或空 origin（jsdom / 部分嵌入场景）一律回 '*'
+    const origin = !event.origin || event.origin === 'null' ? '*' : event.origin;
     if (data.type === 'scan-catalog') {
       const tasks = scanChaoxingCatalog(doc, win);
       win.parent?.postMessage(
@@ -283,8 +287,76 @@ export function installChaoxingIframeWorker(win: Window, doc: Document): void {
         },
         origin,
       );
+      return;
+    }
+    if (data.type === 'open-work') {
+      void openChaoxingWork(doc, { title: String(data.title ?? ''), timeoutMs: 15000 })
+        .then((result) => {
+          win.parent?.postMessage(
+            {
+              source: BRIDGE_SOURCE,
+              type: 'open-work-result',
+              requestId: data.requestId,
+              result,
+            },
+            origin,
+          );
+        })
+        .catch(() => {
+          win.parent?.postMessage(
+            {
+              source: BRIDGE_SOURCE,
+              type: 'open-work-result',
+              requestId: data.requestId,
+              result: 'not_ready',
+            },
+            origin,
+          );
+        });
     }
   });
+}
+
+/** 题型统计摘要（沿用只读版的「已读取 N 题（单选 x / …）」文案）。 */
+function chaoxingQuestionSummary(questions: readonly ChaoxingParsedQuestion[]): {
+  summary: string;
+  questionTypes: string[];
+} {
+  let single = 0;
+  let multiple = 0;
+  let judge = 0;
+  let other = 0;
+  for (const question of questions) {
+    if (question.type === 'single_choice') single += 1;
+    else if (question.type === 'multiple_choice') multiple += 1;
+    else if (question.type === 'true_false') judge += 1;
+    else other += 1;
+  }
+  const summary =
+    `已读取 ${questions.length} 题（单选 ${single} / 多选 ${multiple} / 判断 ${judge}` +
+    (other ? ` / 其他 ${other}` : '') +
+    '）';
+  return { summary, questionTypes: questionTypesOf(questions) };
+}
+
+function questionTypesOf(questions: readonly ChaoxingParsedQuestion[]): string[] {
+  const order: ChaoxingParsedQuestion['type'][] = [
+    'single_choice',
+    'multiple_choice',
+    'true_false',
+    'fill_blank',
+    'unsupported',
+  ];
+  const present = new Set(questions.map((question) => question.type));
+  return order.filter((type) => present.has(type));
+}
+
+/** solveCurrentPage 可选扩展字段（测试注入：缩短提交校验等待 / 注入 cxsecret 映射表）。 */
+interface ChaoxingSolveContext extends PlatformSolveContext {
+  submitVerifyMs?: number;
+  secretMap?: Readonly<Record<string, string>>;
+  /** 页面字体 cmap 码位集合（测试注入；缺省从文档实时读取）。 */
+  secretCodepoints?: Set<number> | null;
 }
 
 export const chaoxingPlatform: PlatformAdapter = {
@@ -294,9 +366,9 @@ export const chaoxingPlatform: PlatformAdapter = {
   capabilities: {
     scan: true,
     study: false,
-    solve: false,
+    solve: true,
     loginState: true,
-    supportedTaskKinds: [],
+    supportedTaskKinds: ['quiz'],
   },
 
   classifyPage(win, doc): PageKind {
@@ -324,7 +396,7 @@ export const chaoxingPlatform: PlatformAdapter = {
   async scanTasks(options: PlatformScanOptions): Promise<CatalogTask[]> {
     const win = options.win ?? null;
     // 1) 同源 iframe 可直接读（练习页/部分课程页）
-    const docs = collectReadableDocuments(options.doc ?? null);
+    const docs = collectChaoxingDocuments(options.doc ?? null);
     const direct = docs.flatMap((doc) => scanChaoxingCatalog(doc, win ?? doc.defaultView ?? null));
     if (direct.length) return direct;
     // 2) 课程目录 iframe 对顶层不可访问：postMessage 请求 iframe 工作器
@@ -348,7 +420,7 @@ export const chaoxingPlatform: PlatformAdapter = {
       context.navigate(task.url);
       return 'opened';
     }
-    const docs = collectReadableDocuments(context.doc ?? null);
+    const docs = collectChaoxingDocuments(context.doc ?? null);
     for (const doc of docs) {
       if (clickChaoxingCatalogTask(doc, context.win ?? null, task.l1_title)) return 'opened';
     }
@@ -363,6 +435,33 @@ export const chaoxingPlatform: PlatformAdapter = {
       );
       if (response?.opened) return 'opened';
     }
+    // studentstudy 壳页：work 模块 iframe 尚未挂载 → 「章节测验 tab → jobid 壳 →
+    // frame_content work 页」点击链（每步轮询等 iframe 挂载，ktoken 一次性凭据
+    // 不能存深链）。
+    if (looksLikeStudentstudy(docs)) {
+      const { openWorkTimeoutMs } = context as PlatformOpenContext & { openWorkTimeoutMs?: number };
+      const result = await openChaoxingWork(context.doc ?? null, {
+        title: task.l1_title,
+        signal: context.signal,
+        logger: context.logger,
+        timeoutMs: openWorkTimeoutMs ?? 20000,
+      });
+      if (result === 'opened') return 'opened';
+      if (result === 'aborted') return 'skipped';
+      // 兜底：studentstudy 整体位于 iframe 内时由工作器在自己的文档里走点击链
+      const contentFrame = findCatalogFrame(context.doc ?? null);
+      if (contentFrame) {
+        const response = await requestFromFrame<{ result?: string }>(
+          context.win ?? null,
+          contentFrame,
+          { type: 'open-work', title: task.l1_title },
+          'open-work-result',
+          22000,
+        );
+        if (response?.result === 'opened') return 'opened';
+      }
+      return 'not_ready';
+    }
     if (task._element?.isConnected) {
       safeClick(task._element, context.win);
       return 'opened';
@@ -371,45 +470,78 @@ export const chaoxingPlatform: PlatformAdapter = {
   },
 
   async solveCurrentPage(context): Promise<PlatformSolveResult> {
-    const docs = collectReadableDocuments(context.doc ?? null);
-    const exerciseDoc = docs.find((item) => item.querySelector('.TiMu')) ?? null;
+    const rootDoc = context.doc ?? null;
+    let docs = collectChaoxingDocuments(rootDoc);
+    let exerciseDoc = docs.find((item) => item.querySelector('.TiMu')) ?? null;
+    if (!exerciseDoc && looksLikeStudentstudy(docs)) {
+      // studentstudy 壳页上 work 模块还没挂载：先走点击链再找题目
+      const opened = await openChaoxingWork(rootDoc, {
+        title: context.task?.l1_title,
+        signal: context.signal,
+        logger: context.logger,
+        timeoutMs: 20000,
+      });
+      if (opened === 'opened') {
+        docs = collectChaoxingDocuments(rootDoc);
+        exerciseDoc = docs.find((item) => item.querySelector('.TiMu')) ?? null;
+      }
+    }
     if (!exerciseDoc) {
       return {
         outcome: 'skipped_unsupported',
         reason: '学习通：当前页面未识别到题目（仅支持读取章节/练习页）',
       };
     }
-    const questions = [...exerciseDoc.querySelectorAll('.TiMu')];
-    let single = 0;
-    let multiple = 0;
-    let judge = 0;
-    let other = 0;
-    for (const question of questions) {
-      const typeText = compactText(question.querySelector('.newZy_TItle'));
-      if (/单选/.test(typeText)) single += 1;
-      else if (/多选/.test(typeText)) multiple += 1;
-      else if (/判断/.test(typeText)) judge += 1;
-      else other += 1;
+    const win = exerciseDoc.defaultView ?? context.win ?? null;
+    // 考试卷硬拦截：URL/考试 DOM/考试文本任一命中即跳过（只覆盖 work 家族）
+    if (isExamPage(exerciseDoc, context.win ?? win)) {
+      return {
+        outcome: 'skipped_unsupported',
+        reason: '学习通：检测到考试页，已跳过自动作答',
+      };
     }
-    const submitted =
-      Boolean(exerciseDoc.querySelector('.myAnswerBx, .correctAnswerBx')) ||
-      /查看已批阅|已完成|本次成绩/.test(compactText(exerciseDoc.body));
-    const summary =
-      `已读取 ${questions.length} 题（单选 ${single} / 多选 ${multiple} / 判断 ${judge}` +
-      (other ? ` / 其他 ${other}` : '') +
-      '）';
-    context.logger?.info?.(`学习通：${summary}${submitted ? '，页面已提交' : ''}`);
-    return {
-      outcome: submitted ? 'already_done' : 'skipped_unsupported',
-      reason:
-        `学习通：${summary}` +
-        (submitted ? '，页面已提交，不重复作答' : '，当前适配层只读，不自动作答'),
-      question_types: [
-        ...(single ? ['single_choice'] : []),
-        ...(multiple ? ['multiple_choice'] : []),
-        ...(judge ? ['true_false'] : []),
-        ...(other ? ['unsupported'] : []),
-      ],
-    };
+    // 三态分诊：已批阅/已完成 → already_done（顺带缓存答案）；作答页 → 作答；壳 → 只读
+    const { submitVerifyMs, secretMap, secretCodepoints } = context as ChaoxingSolveContext;
+    const questions = parseChaoxingQuestions(exerciseDoc, win, { secretMap, secretCodepoints });
+    const { summary, questionTypes } = chaoxingQuestionSummary(questions);
+    const submit = findChaoxingSubmitButton(exerciseDoc, win);
+    const reviewedMark = Boolean(
+      exerciseDoc.querySelector('.myAnswerBx, .correctAnswerBx'),
+    );
+    const bodyText = exerciseDoc.body ? compactText(exerciseDoc.body) : '';
+    const reviewed =
+      reviewedMark || (!submit && /查看已批阅|已完成|本次成绩/.test(bodyText));
+    if (reviewed) {
+      const harvested = harvestChaoxingAnswerCache(exerciseDoc, win);
+      if (harvested.size) {
+        saveChaoxingAnswers(Object.fromEntries(harvested));
+        context.logger?.info?.(
+          `学习通：已批阅视图缓存 ${harvested.size} 题答案（qid → 答案）`,
+        );
+      }
+      context.logger?.info?.(`学习通：${summary}，页面已提交`);
+      return {
+        outcome: 'already_done',
+        reason: `学习通：${summary}，页面已提交，不重复作答`,
+        question_types: questionTypes,
+      };
+    }
+    if (!submit) {
+      return {
+        outcome: 'skipped_unsupported',
+        reason: `学习通：${summary}，当前适配层只读，不自动作答`,
+        question_types: questionTypes,
+      };
+    }
+    return solveChaoxingWork({
+      doc: exerciseDoc,
+      win: context.win ?? win,
+      signal: context.signal,
+      logger: context.logger,
+      askAi: context.askAi,
+      submitVerifyMs,
+      secretMap,
+      secretCodepoints,
+    });
   },
 };

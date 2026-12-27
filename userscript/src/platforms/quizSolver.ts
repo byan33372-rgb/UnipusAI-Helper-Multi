@@ -366,9 +366,21 @@ function resolveTrueFalseIndex(
   if (!text) return null;
   const options = question.options;
   if (!options.length) return null;
-  const cores = options.map((option) =>
-    optionTextCore(option.text).replace(/[。.!！\s]/g, '').toLowerCase(),
-  );
+  // 选项文本为空时（学习通判断题 data=true/false、文本缺失）回退读 clickTarget
+  // 的 `data` 值参与 wanted 匹配（'true'/'false' 已在 wanted 列表内）。
+  const cores = options.map((option) => {
+    const core = optionTextCore(option.text).replace(/[。.!！\s]/g, '').toLowerCase();
+    if (core) return core;
+    try {
+      const data = String(option.clickTarget?.getAttribute?.('data') ?? '')
+        .trim()
+        .toLowerCase();
+      if (data === 'true' || data === 'false') return data;
+    } catch {
+      // ignore
+    }
+    return '';
+  });
   const positiveRe = /^(?:对|正确|是|true|t|yes|y|√|✓|a|1)$/i;
   const negativeRe = /^(?:错|错误|不正确|不对|不是|否|false|f|no|n|×|✗|x|b|0)$/i;
   const compact = text.replace(/[。.!！\s]/g, '').toLowerCase();
@@ -417,7 +429,11 @@ function resolveFillAnswers(value: unknown, count: number): string[] | null {
   return picked.every(Boolean) ? picked : null;
 }
 
-async function applyQuizAnswer(
+/**
+ * 按题型把答案写入页面（选项点击 / 填空写入）。export 供平台适配层复用
+ * （学习通 chaoxingSolver 的 AI 路径）。
+ */
+export async function applyQuizAnswer(
   question: PlatformQuizQuestion,
   value: unknown,
   win: Window | null | undefined,

@@ -156,3 +156,40 @@ describe('platform adapter exam hard block', () => {
     expect(result.reason).toContain('考试');
   });
 });
+
+describe('examloop guard upgrades', () => {
+  it('detects .question-area-content as a strong exam DOM marker (neutral URL)', () => {
+    const { win, doc } = createWindow(
+      '<div class="question-area-content flex-1"><div class="mb-[32px]"><div><p>题目</p></div></div></div>',
+      'https://studyvideoh5.zhihuishu.com/stuStudy?recruitAndCourseId=1',
+    );
+    expect(isExamPage(doc, win)).toBe(true);
+  });
+
+  it('detects answer-card tiles inside .grid.grid-cols-7', () => {
+    const { win, doc } = createWindow(
+      '<div class="grid grid-cols-7 gap-[24px]"><button class="size-[44px] bg-mainBg text-white">1</button></div>',
+    );
+    expect(isExamPage(doc, win)).toBe(true);
+  });
+
+  it('a bare size-[44px] button outside the grid does not trigger', () => {
+    const { win, doc } = createWindow('<button class="size-[44px]">好的</button>');
+    expect(isExamPage(doc, win)).toBe(false);
+  });
+
+  it('strips inline scripts before text signals (jsdom has no innerText)', () => {
+    const { win, doc } = createWindow(
+      `<div class="subject_node">题目</div>
+       <script>var i18n = { submit: '提交试卷', handIn: '交卷', title: '期末考试', time: '剩余时间', card: '答题卡' };</script>`,
+    );
+    expect(isExamPage(doc, win)).toBe(false);
+  });
+
+  it('still detects visible 提交试卷 text alongside a script', () => {
+    const { win, doc } = createWindow(
+      `<button>提交试卷</button><script>var a = 1;</script>`,
+    );
+    expect(isExamPage(doc, win)).toBe(true);
+  });
+});

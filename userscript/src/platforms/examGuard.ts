@@ -38,7 +38,19 @@ const EXAM_DOM_SELECTOR = [
   '[data-exam-id]',
   '[data-exam-paper-id]',
   '[data-kaoshi]',
+  // examloop（智慧树 AI 课程考试，Tailwind 重写页无任何 exam/kaoshi 类名）：
+  // 题目区与答题卡 tile 是仅有的稳定标记，命中即判考试（见 domLooksLikeExam 强标记）。
+  '.question-area-content',
+  'button[class*="size-[44px]"]',
 ].join(', ');
+
+/**
+ * examloop 专属强标记：`.question-area-content` 直接命中；答题卡 tile
+ * `button.size-[44px]` 须在 `.grid.grid-cols-7` 容器内才命中（避免其它页面
+ * 同尺寸按钮误伤）。这些元素没有 exam 词元，EXAM_TOKEN_RE 拦不住，单独放行。
+ */
+const EXAM_STRONG_DOM_SELECTOR = '.question-area-content, button[class*="size-[44px]"]';
+const EXAMLOOP_TILE_GRID_SELECTOR = '.grid.grid-cols-7';
 
 const EXAM_SUBMIT_TEXT_RE = /提交试卷/;
 const EXAM_HAND_IN_RE = /交卷/;
@@ -61,6 +73,19 @@ function urlLooksLikeExam(href: string): boolean {
 
 function domLooksLikeExam(doc: Document | null, win: Window | null): boolean {
   if (!doc) return false;
+  // examloop 强标记（无 exam 词元也直接判）
+  try {
+    for (const element of doc.querySelectorAll(EXAM_STRONG_DOM_SELECTOR)) {
+      if (!isReallyVisible(element, win)) continue;
+      if (element.matches('.question-area-content')) return true;
+      if (element.matches('button[class*="size-[44px]"]')) {
+        const grid = element.closest?.(EXAMLOOP_TILE_GRID_SELECTOR);
+        if (grid && isReallyVisible(grid, win)) return true;
+      }
+    }
+  } catch {
+    // 选择器不被支持时落到通用候选循环
+  }
   let candidates: Element[];
   try {
     candidates = [...doc.querySelectorAll(EXAM_DOM_SELECTOR)];
@@ -83,9 +108,36 @@ function domLooksLikeExam(doc: Document | null, win: Window | null): boolean {
   return false;
 }
 
+/**
+ * 页面可见文本：优先 innerText（真实浏览器已排除 script/style）；jsdom 无
+ * innerText 时克隆 body 剔除 `<script>/<style>/<noscript>/<template>` 再取
+ * textContent——修内联脚本里 I18N 串（「提交试卷」「考试」等）误判考试页。
+ */
+function bodyVisibleText(doc: Document): string {
+  const html = doc.body as HTMLElement | null;
+  try {
+    const inner = html?.innerText;
+    if (typeof inner === 'string' && inner) return inner.replace(/\s+/g, ' ').trim();
+  } catch {
+    // ignore
+  }
+  try {
+    if (html) {
+      const clone = html.cloneNode(true) as HTMLElement;
+      for (const noise of clone.querySelectorAll('script, style, noscript, template')) {
+        noise.remove();
+      }
+      return String(clone.textContent ?? '').replace(/\s+/g, ' ').trim();
+    }
+  } catch {
+    // ignore
+  }
+  return compactText(doc.body);
+}
+
 function textLooksLikeExam(doc: Document | null): boolean {
   if (!doc?.body) return false;
-  const text = compactText(doc.body);
+  const text = bodyVisibleText(doc);
   if (!text) return false;
   if (EXAM_SUBMIT_TEXT_RE.test(text)) return true;
   // 「交卷」在普通练习里也可能出现，必须配合考试/剩余时间/答题卡等上下文才判考试页

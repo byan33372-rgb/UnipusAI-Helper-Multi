@@ -4,6 +4,19 @@
 
 ---
 
+## Userscript v1.0.0-rc.15（2026-12-27）
+
+智慧树 AI 课程考试页 / 文档叶 + 学习通 work/练习三条自动作答线落地（fuckZHS P2 逆向成果 userscript 化 + 真机侦察实证）：
+
+- `[feat]` examloop 考试页自动作答（`examloop.ts` + `examloopApi.ts`，API 主路线 + DOM 回退）：考试族 `studentexamtest.zhihuishu.com/gateway/t/v1`（openExam / updateUserUsedTime 心跳 / getExamSheetInfo 探活 / getExamQuestionInfo / saveAnswer / submit courseType 8）+ AI 族 `kg-ai-run` 端点封装；`secretStr` AES-128-CBC 加密（`zhihuishuSecret.ts`，WebCrypto 优先、无 subtle 环境回退 ECB 原语手拼 CBC，密文与页内 PoC 逐字节一致）；API 路线 = sheet 探活全 answerState=2 → `already_done`（不依赖 DOM 横幅）→ 可答条目遍历（阅读父题按 parentId 剔除、子题独立作答语篇拼提示词）→ AI 批量（≤60/批，答案=选项 id，多选 `#@#` 连接）→ saveAnswer 逐题 3–5s → submit（aiKnlowledgeId 先透传 segment4 失败降 0 重试）；DOM 回退 = `.question-area-content` 题区 + 题头徽章定题型 + label 无 input 选项（选中态 `bg-mainBg text-white`，另收 aria-checked）+ 答题卡 `button.size-[44px]` 按类名分流；19 位 courseId 全程字符串防精度丢失；安全边界：探活/openExam 失败降 DOM、DOM 无题区 error、未适配题型 skipped_unsupported（不猜答案）、全部保存 + submit 确认才 done
+- `[feat]` AI 课程文档叶分诊（`docTriage.ts`）：linkPlatform unknown 落点前 API 分诊——`resources/list-knowledge-resource` 按 resourcesDataType 分桶（外链 d6/d12/d23 且 channel≠7、文本 d1、pdf·ppt d4、视频 d3/d2）；全外链/文本·office 无视频 → `studyRecord/completed` + `studyRecord/study` 批量标记（与站方 PreviewModal `statusUpload()` / learningPageWrap `Ht()` 同构，PoC 200 实证）；完成判定双源：重拉列表全 st1 → done；completed 全 200 但 UI 勾滞后 → done 注明「服务端已收，勾可能滞后」（站方 40 分钟未翻实证，不以勾为准）；含视频桶 → 回落 playMediaToEnd；API 不可用 → `.resources-list > *` 逐个 click DOM 兜底；knowledgeId 取不到 → not_ready 不猜
+- `[feat]` 学习通 work/练习自动作答（`chaoxingSolver.ts`，DOM 路线）：`solveCurrentPage` 三态分诊——作答页（`a.btnSubmit`「提交」，排除 `a.btnSave` 暂时保存）→ 作答；已批阅（`.myAnswerBx`/`.correctAnswerBx` 或无提交按钮+已批阅文案）→ `already_done` 并按 qId 缓存答案（GM `unipus.chaoxing.answers.v1`）；壳/未识别 → `skipped_unsupported`；作答前 `isExamPage` 硬拦截考试卷；studentstudy 壳页 work iframe 未挂载时走「章节测验 tab → jobid 壳 → frame_content work 页」点击链 `openChaoxingWork`（ktoken/enc 一次性凭据不能存深链，iframe 工作器新增 open-work 消息）；答案来源三级：已批阅视图缓存（按 `data=` 真实字母匹配，`#randomOptions=true` 乱序展示安全）→ AI 批量（>60 题自动分批）→ cxsecret 缺字无缓存计 failed 不猜不伪 done；提交成功信号 = URL 跳转/断连、`stuStatus==5` workPop 弹窗确认
+- `[feat]` 学习通 font-cxsecret 字体混淆解码（`chaoxingSecretMap.ts`）：内联 TTF cmap 152 个混淆码位（U+5BAA..U+849D 区段）离线生成「码位→汉字」映射表（子集字形渲染 mask 与 NotoSansSC 同字重实例 20,976 个 CJK 候选逐字 24×24 alpha 匹配，152/152 命中）；页面字体 cmap 实时读取判缺字——cmap 内但表里缺 = 该页有新混淆码位，题目记入 missing 标记不可答不猜；cmap 读不到回退区段判定（宁误标不漏标）
+- `[fix]` examGuard 补 examloop 与文本误判：强标记 `.question-area-content` 与 `.grid.grid-cols-7` 容器内答题卡 tile（无 exam 词元也直接判考试，examloop 分支漏网时不误入答题器）；`bodyVisibleText` 优先 innerText、jsdom 克隆 body 剔除 script/style/noscript/template——修内联脚本 I18N 串（「提交试卷」「考试」）误判考试页
+- `[test]` 新增 examloop / docTriage / chaoxingSolver 三个测试文件；examGuard 强标记与 I18N 误判回归；全量 `npm run check` 970/970 通过（21 个测试文件）
+
+---
+
 ## Userscript v1.0.0-rc.14（2026-12-27）
 
 Tabbit Browser（Violentmonkey）端到端测试反馈：工作台层叠守护 + 空闲会话同步：

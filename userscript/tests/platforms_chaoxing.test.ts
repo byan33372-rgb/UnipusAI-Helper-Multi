@@ -1,5 +1,6 @@
 /**
- * 学习通（chaoxing）只读适配层测试：页面识别、登录态、iframe 章节扫描、练习读取。
+ * 学习通（chaoxing）适配层测试：页面识别、登录态、iframe 章节扫描、练习读取、
+ * 三态分诊、open-work 点击链（含 iframe 工作器 open-work 消息）。
  */
 
 // @ts-expect-error jsdom 不附带 TypeScript 声明（与其它测试一致）
@@ -7,7 +8,7 @@ import { JSDOM } from 'jsdom';
 import { describe, expect, it, vi } from 'vitest';
 
 import { detectPlatform } from '../src/platforms/registry';
-import { chaoxingPlatform } from '../src/platforms/chaoxing';
+import { chaoxingPlatform, installChaoxingIframeWorker } from '../src/platforms/chaoxing';
 
 function createWindow(html: string, url: string) {
   const dom = new JSDOM(html, { url, pretendToBeVisual: true });
@@ -200,5 +201,143 @@ describe('chaoxing exercise read', () => {
     expect(result.outcome).toBe('skipped_unsupported');
     expect(result.reason).toContain('只读');
     expect(result.reason).toContain('已读取 1 题');
+  });
+});
+
+describe('chaoxing capabilities', () => {
+  it('supports solving quiz tasks', () => {
+    expect(chaoxingPlatform.capabilities.solve).toBe(true);
+    expect(chaoxingPlatform.capabilities.supportedTaskKinds).toEqual(['quiz']);
+  });
+});
+
+describe('chaoxing pageKind fallback', () => {
+  it('treats a bare .btnSubmit document as a task page', () => {
+    const { win, doc } = createWindow(
+      '<a class="btnSubmit workBtnIndex" role="button"><span>提交</span></a>',
+      'https://mooc-ans.chaoxing.com/ananas-somewhere/page',
+    );
+    expect(chaoxingPlatform.pageKind(win, doc)).toBe('task');
+  });
+});
+
+describe('chaoxing open-work chain', () => {
+  /** studentstudy 壳页：prev_ul li → 点击后同步挂载 cards → jobid 壳 → work 页。 */
+  function createStudentstudyWindow() {
+    const { win, doc } = createWindow(
+      '<prev_ul><li onclick="changeDisplayContent(2,2,1096988061);">章节测验</li></prev_ul><iframe id="frame_content"></iframe>',
+      'https://mooc1.chaoxing.com/mycourse/studentstudy?chapterId=1096988061&courseId=259780800',
+    );
+    const li = doc.querySelector('prev_ul li')!;
+    let clicked = 0;
+    li.addEventListener('click', () => {
+      clicked += 1;
+      const cards = doc.querySelector('iframe')!.contentDocument!;
+      cards.body.innerHTML = '<iframe jobid="work-x" data-workid="1"></iframe>';
+      const shell = cards.querySelector('iframe')!;
+      shell.contentDocument!.body.innerHTML = '<iframe id="frame_content"></iframe>';
+      const fc = shell.contentDocument!.querySelector('iframe')!;
+      fc.contentDocument!.body.innerHTML =
+        '<div class="TiMu newTiMu"><div class="Zy_TItle"><span class="newZy_TItle">【单选题】</span>题干</div></div>' +
+        '<a class="btnSubmit" role="button">提交</a>';
+    });
+    return { win, doc, clicked: () => clicked };
+  }
+
+  it('openTask clicks through the chapter-test menu and waits for the work doc', async () => {
+    const { win, doc, clicked } = createStudentstudyWindow();
+    const result = await chaoxingPlatform.openTask(
+      {
+        id: 'task-1',
+        l1_idx: 0,
+        l2_idx: 0,
+        l1_title: '章节测验',
+        l2_title: '',
+        display: '章节测验',
+        is_l2: false,
+        is_compulsory: true,
+        section: '',
+        status: 'todo',
+        status_text: '',
+        is_scored: null,
+        url: '',
+        task_kind: 'quiz',
+        platform: 'chaoxing',
+        _element: null,
+        _directory_url: '',
+      },
+      { win, doc, navigate: () => {} },
+    );
+    expect(result).toBe('opened');
+    expect(clicked()).toBe(1);
+  });
+
+  it('openTask returns not_ready when the menu item mounts nothing', async () => {
+    const { win, doc } = createWindow(
+      '<prev_ul><li onclick="changeDisplayContent(2,2,1);">章节测验</li></prev_ul>',
+      'https://mooc1.chaoxing.com/mycourse/studentstudy?chapterId=1',
+    );
+    const result = await chaoxingPlatform.openTask(
+      {
+        id: 'task-1',
+        l1_idx: 0,
+        l2_idx: 0,
+        l1_title: '章节测验',
+        l2_title: '',
+        display: '章节测验',
+        is_l2: false,
+        is_compulsory: true,
+        section: '',
+        status: 'todo',
+        status_text: '',
+        is_scored: null,
+        url: '',
+        task_kind: 'quiz',
+        platform: 'chaoxing',
+        _element: null,
+        _directory_url: '',
+      },
+      { win, doc, navigate: () => {}, openWorkTimeoutMs: 150 } as any,
+    );
+    expect(result).toBe('not_ready');
+  });
+
+  it('iframe worker answers open-work messages with the chain result', async () => {
+    const { win, doc } = createWindow(
+      '<iframe id="frame_content-zj"></iframe>',
+      'https://mooc1.chaoxing.com/mycourse/studentstudy?chapterId=1',
+    );
+    const frame = doc.querySelector('iframe') as HTMLIFrameElement;
+    const frameDoc = frame.contentDocument!;
+    frameDoc.body.innerHTML =
+      '<prev_ul><li onclick="changeDisplayContent(2,2,1);">章节测验</li></prev_ul><iframe id="fc"></iframe>';
+    const li = frameDoc.querySelector('prev_ul li')!;
+    li.addEventListener('click', () => {
+      const fc = frameDoc.querySelector('iframe')!;
+      fc.contentDocument!.body.innerHTML = '<div class="TiMu">题</div><a class="btnSubmit">提交</a>';
+    });
+    installChaoxingIframeWorker(frame.contentWindow as unknown as Window, frameDoc);
+    const replies: Array<Record<string, unknown>> = [];
+    win.addEventListener('message', (event: MessageEvent) => {
+      const data = event.data as { source?: string; type?: string };
+      if (data?.source === 'unipus-chaoxing' && data.type === 'open-work-result') {
+        replies.push(data as Record<string, unknown>);
+      }
+    });
+    // jsdom 的 postMessage 不给 frame 侧事件设 `source`（真实浏览器会设），
+    // 手动构造带 source 的 MessageEvent 模拟顶层 → 工作器的请求。
+    frame.contentWindow!.dispatchEvent(
+      new (win as any).MessageEvent('message', {
+        data: { source: 'unipus-chaoxing', type: 'open-work', requestId: 'r1', title: '章节测验' },
+        source: win,
+      }),
+    );
+    const deadline = Date.now() + 3000;
+    while (!replies.length && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    expect(replies).toHaveLength(1);
+    expect(replies[0].requestId).toBe('r1');
+    expect(replies[0].result).toBe('opened');
   });
 });

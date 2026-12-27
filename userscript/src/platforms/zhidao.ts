@@ -161,6 +161,7 @@ export const zhidaoPlatform = createLinkPlatform({
   quizReason: '知到当前页面题型暂未适配（仅支持选择/判断/填空）',
   documentReason: '知到文档/课件任务暂未适配，请手动阅读',
   capabilities: {
-    supportedTaskKinds: ['video', 'quiz', 'homework'],
+    // 'document'：AI 智慧课程文档/外链叶经 docTriage API 分诊批量标记完成
+    supportedTaskKinds: ['video', 'quiz', 'homework', 'document'],
   },
 });

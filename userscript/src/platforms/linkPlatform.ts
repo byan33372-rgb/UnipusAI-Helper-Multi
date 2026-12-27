@@ -10,6 +10,8 @@ import { isReallyVisible } from '../browser/domUtils';
 import { hasVisiblePasswordForm, readPageLoginState } from './login';
 import { scanCatalogCards, type CardScanProfile } from './dom';
 import { isExamPage } from './examGuard';
+import { isExamloopExamPage, solveExamloopPage } from './examloop';
+import { triageDocumentLeaf } from './docTriage';
 import { playMediaToEnd } from './media';
 import { solveQuizPage } from './quizSolver';
 import { resolveQuizDocument } from './quizParser';
@@ -320,6 +322,18 @@ export function createLinkPlatform(config: LinkPlatformConfig): PlatformAdapter 
 
     async solveCurrentPage(context: PlatformSolveContext): Promise<PlatformSolveResult> {
       if (context.signal?.aborted) return { outcome: 'error', reason: '已停止' };
+      // examloop 考试页（段式 `/exam/\d+/\d+/\d+/\d+` + `examPaperId=` 双条件）先于
+      // examGuard 分流，走 examloop 自有作答（API 主路线 + DOM 回退）；共享课
+      // doexamination 等无段式路径的考试页不受影响，继续走下方 isExamPage 拦截。
+      if (isExamloopExamPage(context.doc ?? null, context.win ?? null)) {
+        return solveExamloopPage({
+          doc: context.doc,
+          win: context.win,
+          signal: context.signal,
+          logger: context.logger,
+          askAi: context.askAi,
+        });
+      }
       if (isExamPage(context.doc ?? null, context.win ?? null)) {
         return {
           outcome: 'skipped_unsupported',
@@ -336,6 +350,32 @@ export function createLinkPlatform(config: LinkPlatformConfig): PlatformAdapter 
           await new Promise((resolve) => setTimeout(resolve, 500));
           kind = inferTaskKind(context.doc ?? null, context.win ?? null);
           if (kind !== 'unknown') break;
+        }
+      }
+      if (kind === 'unknown') {
+        // 文档/外链叶分诊（智慧树 AI 智慧课程）：8s 重推后仍无媒体无题 →
+        // API list-knowledge-resource 分桶。全外链/文本·pdf 叶 → studyRecord/
+        // completed 批量标记（双源判定，UI 勾滞后不伪 already_done）；含视频桶
+        // → 回落下方 playMediaToEnd；非智慧树 learnPage 页 → 原「未识别的任务类型」。
+        const triage = await triageDocumentLeaf({
+          doc: context.doc ?? null,
+          win: context.win ?? null,
+          signal: context.signal,
+          logger: context.logger,
+        });
+        if (triage.kind === 'video') {
+          kind = 'video';
+        } else if (triage.kind === 'done') {
+          return { outcome: 'done', reason: triage.reason };
+        } else if (triage.kind === 'already_done') {
+          return { outcome: 'already_done', reason: triage.reason };
+        } else if (triage.kind === 'error') {
+          return { outcome: 'error', reason: triage.reason };
+        } else if (triage.kind === 'not_applicable') {
+          return { outcome: 'skipped_unsupported', reason: unsupportedReason(config, kind) };
+        } else {
+          // not_ready / skipped：智慧树 learnPage 族但定位不到 ID 或双路不可用
+          return { outcome: 'skipped_unsupported', reason: triage.reason };
         }
       }
       if (kind === 'video') {
