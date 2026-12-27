@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UnipusAI-Helper (U校园 AI 版全功能助手)
 // @namespace    https://github.com/byan33372-rgb/UnipusAI-Helper-Multi
-// @version      1.0.0-rc.15
+// @version      1.0.0-rc.16
 // @description  U 校园 AI 版自动化学习助手（多平台适配：U校园/雨课堂/知到）：支持双代播放器(course-v2/v3)、官方答案接口、OpenAI 兼容大模型、全题型自动作答、虚拟麦克风口语注入、学习时长模式与悬浮工作台。
 // @author       byan33372-rgb
 // @copyright    YSJohnson contributors (AGPL-3.0); independent build maintained by byan33372-rgb
@@ -24856,6 +24856,479 @@ ${q.text}`;
     return { ...result, attempts: pageState.attempts };
   }
 
+  // src/platforms/url.ts
+  function currentHref3(win) {
+    try {
+      return String(win?.location?.href ?? "");
+    } catch {
+      return "";
+    }
+  }
+  function hostOf(url) {
+    try {
+      return new URL(String(url ?? "")).hostname.toLowerCase();
+    } catch {
+      return "";
+    }
+  }
+  function pathOf(url) {
+    try {
+      return new URL(String(url ?? "")).pathname;
+    } catch {
+      return "";
+    }
+  }
+  function routeOf(url) {
+    try {
+      const parsed = new URL(String(url ?? ""));
+      return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+    } catch {
+      return "";
+    }
+  }
+
+  // src/platforms/zhihuishuSecret.ts
+  var ZHS_SECRET_IV = "1g3qqdh4jvbskb9x";
+  var ZHS_EXAM_SECRET_KEY = "onbfhdyvz8x7otrp";
+  var ZHS_AI_SECRET_KEY = "hw2fdlwcj4cs1mx7";
+  function zhsTimestamp(nowMs) {
+    const ms = typeof nowMs === "number" && Number.isFinite(nowMs) ? nowMs : Date.now();
+    return Math.floor(ms / 1e3) * 1e3;
+  }
+  function getSubtleCrypto2() {
+    try {
+      const candidate = globalThis.crypto ?? (typeof window !== "undefined" ? window.crypto : void 0);
+      if (candidate?.subtle) return candidate.subtle;
+    } catch {
+    }
+    return null;
+  }
+  function keyBytes(key) {
+    const bytes = utf8Encode(key);
+    if (bytes.length !== 16) {
+      throw new Error(`智慧树 secretStr 密钥必须为 16 字节，实际 ${bytes.length}`);
+    }
+    return bytes;
+  }
+  function ivBytes() {
+    return utf8Encode(ZHS_SECRET_IV);
+  }
+  function pkcs7Pad(data) {
+    const pad = 16 - data.length % 16;
+    const out = new Uint8Array(data.length + pad);
+    out.set(data);
+    out.fill(pad, data.length);
+    return out;
+  }
+  async function aesCbcEncryptB64(plain, key) {
+    const data = utf8Encode(plain);
+    const subtle = getSubtleCrypto2();
+    if (subtle) {
+      try {
+        const cryptoKey = await subtle.importKey(
+          "raw",
+          keyBytes(key),
+          { name: "AES-CBC" },
+          false,
+          ["encrypt"]
+        );
+        const out2 = await subtle.encrypt(
+          { name: "AES-CBC", iv: ivBytes() },
+          cryptoKey,
+          data
+        );
+        return base64Encode(new Uint8Array(out2));
+      } catch {
+      }
+    }
+    const padded = pkcs7Pad(data);
+    const keyArr = keyBytes(key);
+    const iv = ivBytes();
+    const out = new Uint8Array(padded.length);
+    let prev = iv;
+    for (let offset = 0; offset < padded.length; offset += 16) {
+      const block = padded.subarray(offset, offset + 16);
+      const xored = new Uint8Array(16);
+      for (let i = 0; i < 16; i += 1) xored[i] = block[i] ^ prev[i];
+      const encrypted = aes128EcbEncrypt(xored, keyArr);
+      out.set(encrypted, offset);
+      prev = encrypted;
+    }
+    return base64Encode(out);
+  }
+  async function zhsSecretEncrypt(payload, key, dateFormate) {
+    const ts = zhsTimestamp(dateFormate);
+    const secretStr = await aesCbcEncryptB64(JSON.stringify(payload), key);
+    return { secretStr, dateFormate: ts };
+  }
+
+  // src/platforms/docTriage.ts
+  var AI_BASE = "https://kg-ai-run.zhihuishu.com/run/gateway/t";
+  var DEFAULT_TIMEOUT_MS = 2e4;
+  var DEFAULT_INTERVAL_MS = 1500;
+  var DEFAULT_DOM_SETTLE_MS = 1200;
+  var LEARN_PAGE_RE = /learnPage\/(\d{15,})\/(\d{15,})\/(\d{2,})/;
+  var LONG_ID_RE = /^\d{15,}$/;
+  var CLASS_ID_RE = /^\d{2,}$/;
+  function parseLearnPageLeafUrl(href) {
+    const match = LEARN_PAGE_RE.exec(String(href ?? ""));
+    if (!match) return null;
+    return { courseId: match[1], knowledgeId: match[2], classId: match[3] };
+  }
+  function isDocTriageApplicable(doc, win) {
+    return parseLearnPageLeafUrl(currentHref3(win)) !== null;
+  }
+  function activeLeafDocIds(doc) {
+    let element = null;
+    try {
+      element = doc?.querySelector(".section-item-collapse-info.active") ?? null;
+    } catch {
+      return {};
+    }
+    if (!element) return {};
+    const out = {};
+    for (const attr5 of [...element.attributes]) {
+      const value = String(attr5.value ?? "").trim();
+      const name = attr5.name.toLowerCase();
+      if (/knowledge|node/.test(name)) {
+        if (LONG_ID_RE.test(value)) out.knowledgeId ??= value;
+      } else if (/course|scmap/.test(name)) {
+        if (LONG_ID_RE.test(value)) out.courseId ??= value;
+      } else if (/class/.test(name)) {
+        if (CLASS_ID_RE.test(value)) out.classId ??= value;
+      }
+    }
+    return out;
+  }
+  function resolveDocLeafIds(doc, win) {
+    const fromUrl = parseLearnPageLeafUrl(currentHref3(win));
+    const fromLeaf = activeLeafDocIds(doc);
+    const courseId = fromUrl?.courseId && LONG_ID_RE.test(fromUrl.courseId) ? fromUrl.courseId : fromLeaf.courseId && LONG_ID_RE.test(fromLeaf.courseId) ? fromLeaf.courseId : "";
+    const knowledgeId = fromUrl?.knowledgeId && LONG_ID_RE.test(fromUrl.knowledgeId) ? fromUrl.knowledgeId : fromLeaf.knowledgeId && LONG_ID_RE.test(fromLeaf.knowledgeId) ? fromLeaf.knowledgeId : "";
+    const classId = fromUrl?.classId && CLASS_ID_RE.test(fromUrl.classId) ? fromUrl.classId : fromLeaf.classId && CLASS_ID_RE.test(fromLeaf.classId) ? fromLeaf.classId : "";
+    if (!courseId || !knowledgeId || !classId) return null;
+    return {
+      courseId,
+      knowledgeId,
+      classId,
+      source: fromUrl ? "url" : "active-leaf"
+    };
+  }
+  function isZhihuishuLearnHost(host) {
+    return host.endsWith("zhihuishu.com") || host.endsWith("polymas.com");
+  }
+  function channelOf(detail) {
+    const raw = detail.channel ?? detail.distributeChannel ?? detail.channelType;
+    const num = Number(raw);
+    return Number.isFinite(num) ? num : 0;
+  }
+  function bucketResourceDetail(detail) {
+    if (!detail || typeof detail !== "object") return "other";
+    const dist = Number(detail.resourcesDataType ?? 0);
+    if (dist === 3 || dist === 2) return "video";
+    if (dist === 6 || dist === 12) return "external";
+    if (dist === 23) return channelOf(detail) === 7 ? "other" : "external";
+    if (dist === 1) return "text";
+    if (dist === 4) return "office";
+    return "other";
+  }
+  function toDocResource(item) {
+    if (!item || typeof item !== "object") return null;
+    const record = item;
+    const detail = record.resourcesDetail ?? record.detail ?? null;
+    if (!detail || typeof detail !== "object") return null;
+    const uid = String(detail.resourcesUid ?? record.resourcesUid ?? "").trim();
+    if (!uid) return null;
+    return {
+      uid,
+      name: String(detail.resourcesName ?? record.resourcesName ?? "").trim(),
+      bucket: bucketResourceDetail(detail),
+      studyStatus: Number(record.studyStatus ?? 0) || 0
+    };
+  }
+  function parseResourceList(data) {
+    const record = data && typeof data === "object" ? data : {};
+    const raw = Array.isArray(record.resourceList) ? record.resourceList : Array.isArray(record.list) ? record.list : Array.isArray(data) ? data : [];
+    const out = [];
+    for (const item of raw) {
+      const entry = toDocResource(item);
+      if (entry) out.push(entry);
+    }
+    return out;
+  }
+  function countBuckets(entries) {
+    const counts = {
+      external: 0,
+      text: 0,
+      office: 0,
+      video: 0,
+      other: 0
+    };
+    for (const entry of entries) counts[entry.bucket] += 1;
+    return counts;
+  }
+  function bucketsText(counts) {
+    const parts = [];
+    if (counts.external) parts.push(`外链 ${counts.external}`);
+    if (counts.text) parts.push(`文本 ${counts.text}`);
+    if (counts.office) parts.push(`pdf/ppt ${counts.office}`);
+    if (counts.video) parts.push(`视频 ${counts.video}`);
+    if (counts.other) parts.push(`其他 ${counts.other}`);
+    return parts.length ? parts.join("、") : "无资源";
+  }
+  function jsonOf(text) {
+    try {
+      return JSON.parse(text);
+    } catch {
+    }
+    const start = text.indexOf("{");
+    const end = text.lastIndexOf("}");
+    if (start >= 0 && end > start) {
+      try {
+        return JSON.parse(text.slice(start, end + 1));
+      } catch {
+      }
+    }
+    return void 0;
+  }
+  async function aiRequest(transport, path, payload, timeoutMs) {
+    let params;
+    try {
+      params = await zhsSecretEncrypt(payload, ZHS_AI_SECRET_KEY);
+    } catch (error) {
+      return {
+        ok: false,
+        status: 0,
+        code: -1,
+        data: null,
+        error: `secretStr 加密失败：${error instanceof Error ? error.message : String(error)}`
+      };
+    }
+    let response;
+    try {
+      response = await transport({
+        method: "POST",
+        url: `${AI_BASE}/${path}`,
+        headers: { "Content-Type": "application/json;charset=UTF-8" },
+        data: JSON.stringify(params),
+        timeout: timeoutMs
+      });
+    } catch (error) {
+      return {
+        ok: false,
+        status: 0,
+        code: -1,
+        data: null,
+        error: error instanceof Error ? error.message : String(error)
+      };
+    }
+    const body = jsonOf(String(response.text ?? ""));
+    const code = body && "code" in body ? Number(body.code) : Number.NaN;
+    const statusOk = response.status >= 200 && response.status < 300;
+    return {
+      ok: statusOk && Number.isFinite(code) && code === 200,
+      status: response.status,
+      code: Number.isFinite(code) ? code : -1,
+      data: body && "data" in body ? body.data ?? null : null
+    };
+  }
+  function knowledgeProgressOf(data, knowledgeId) {
+    const themes = data?.cakeThemeList;
+    if (!Array.isArray(themes)) return null;
+    for (const theme of themes) {
+      const list = theme?.knowledgeList;
+      if (!Array.isArray(list)) continue;
+      for (const knowledge of list) {
+        const record = knowledge;
+        if (String(record.knowledgeId ?? "") === knowledgeId) {
+          const progress = Number(record.studyProgress);
+          return Number.isFinite(progress) ? progress : null;
+        }
+      }
+    }
+    return null;
+  }
+  function resourceCardElements(doc) {
+    try {
+      return [...doc?.querySelectorAll(".resources-list > *") ?? []];
+    } catch {
+      return [];
+    }
+  }
+  async function triageDocumentLeaf(options) {
+    const doc = options.doc ?? null;
+    const win = options.win ?? doc?.defaultView ?? null;
+    const logger = options.logger;
+    const transport = options.request ?? gmRequestPromise;
+    const timeoutMs = Math.max(1e3, Math.trunc(options.timeoutMs ?? DEFAULT_TIMEOUT_MS));
+    const intervalMs = Math.max(0, Math.trunc(options.intervalMs ?? DEFAULT_INTERVAL_MS));
+    const domSettleMs = Math.max(0, Math.trunc(options.domSettleMs ?? DEFAULT_DOM_SETTLE_MS));
+    const sleep2 = options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+    if (options.signal?.aborted) return { kind: "error", reason: "已停止" };
+    const href = currentHref3(win);
+    const notApplicable = {
+      kind: "not_applicable",
+      reason: "非智慧树 learnPage 页面，不做文档分诊"
+    };
+    if (!isZhihuishuLearnHost(hostOf(href))) return notApplicable;
+    const ids = resolveDocLeafIds(doc, win);
+    if (!ids) {
+      const learnPageShaped = pathOf(href).includes("learnPage") || Boolean(doc?.querySelector(".section-item-collapse-info"));
+      if (!learnPageShaped) return notApplicable;
+      return {
+        kind: "not_ready",
+        reason: "智慧树 learnPage 页面但未能定位 courseId/knowledgeId/classId（URL 或活动叶子），暂不做文档分诊"
+      };
+    }
+    logger?.info?.(
+      `文档分诊：courseId=${ids.courseId} knowledgeId=${ids.knowledgeId}（来源 ${ids.source}）`
+    );
+    const listed = await aiRequest(
+      transport,
+      "resources/list-knowledge-resource",
+      { courseId: ids.courseId, classId: ids.classId, knowledgeId: ids.knowledgeId },
+      timeoutMs
+    );
+    if (!listed.ok) {
+      const cards = resourceCardElements(doc);
+      if (!cards.length) {
+        return {
+          kind: "skipped",
+          reason: `文档分诊：list-knowledge-resource 不可用（code ${listed.code}${listed.error ? `，${listed.error}` : ""}）且页面无 .resources-list 资源卡`
+        };
+      }
+      logger?.warn?.(
+        `文档分诊：list-knowledge-resource 不可用（code ${listed.code}），回退 DOM 兜底点击 ${cards.length} 张资源卡`
+      );
+      for (const card of cards) {
+        try {
+          safeClick(card, win);
+        } catch {
+        }
+      }
+      if (domSettleMs > 0) await sleep2(domSettleMs);
+      if (options.signal?.aborted) return { kind: "error", reason: "已停止" };
+      return {
+        kind: "done",
+        reason: `文档分诊（DOM 兜底）：已点击 ${cards.length} 张资源卡，站方点击处理应已发出 completed/study 上报`,
+        buckets: null
+      };
+    }
+    const entries = parseResourceList(listed.data);
+    if (!entries.length) {
+      return { kind: "skipped", reason: "文档分诊：资源列表为空，无可标记资源" };
+    }
+    const counts = countBuckets(entries);
+    logger?.info?.(`文档分诊：共 ${entries.length} 个资源（${bucketsText(counts)}）`);
+    if (counts.video > 0) {
+      return {
+        kind: "video",
+        reason: `文档分诊：命中视频资源 ${counts.video} 个，交回播放路线`,
+        buckets: counts
+      };
+    }
+    if (entries.every((entry) => entry.studyStatus === 1)) {
+      const basic = await aiRequest(
+        transport,
+        "knowledge-study/course-basic",
+        { courseId: ids.courseId, classId: ids.classId },
+        timeoutMs
+      );
+      const progress = basic.ok ? knowledgeProgressOf(basic.data, ids.knowledgeId) : null;
+      return {
+        kind: "already_done",
+        reason: progress === 100 ? `文档分诊：知识点进度 ${progress}% 且 ${entries.length} 个资源 studyStatus 全为 1` : `文档分诊：${entries.length} 个资源 studyStatus 全为 1`,
+        buckets: counts
+      };
+    }
+    const markable = entries.filter(
+      (entry) => (entry.bucket === "external" || entry.bucket === "text" || entry.bucket === "office") && entry.studyStatus !== 1
+    );
+    if (!markable.length) {
+      return {
+        kind: "skipped",
+        reason: `文档分诊：无未完成的标记类资源（${bucketsText(counts)}）`,
+        buckets: counts
+      };
+    }
+    logger?.info?.(`文档分诊：开始标记 ${markable.length} 个资源（间隔 ${intervalMs}ms）`);
+    let okCount = 0;
+    let failCount = 0;
+    for (let index = 0; index < markable.length; index += 1) {
+      const resource = markable[index];
+      if (options.signal?.aborted) return { kind: "error", reason: "已停止" };
+      const completed = await aiRequest(
+        transport,
+        "studyRecord/completed",
+        {
+          courseId: ids.courseId,
+          knowledgeId: ids.knowledgeId,
+          classId: ids.classId,
+          resourcesUid: resource.uid,
+          watchUId: 1
+        },
+        timeoutMs
+      );
+      if (completed.ok) {
+        okCount += 1;
+        await aiRequest(
+          transport,
+          "studyRecord/study",
+          {
+            courseId: ids.courseId,
+            resourceId: resource.uid,
+            knowledgeId: ids.knowledgeId,
+            source: 1,
+            studyFileType: 2
+          },
+          timeoutMs
+        ).catch(() => void 0);
+      } else {
+        failCount += 1;
+        logger?.warn?.(
+          `文档分诊：completed 失败（${resource.name || resource.uid}，code ${completed.code}）`
+        );
+      }
+      if (index < markable.length - 1 && intervalMs > 0) await sleep2(intervalMs);
+    }
+    if (options.signal?.aborted) return { kind: "error", reason: "已停止" };
+    if (okCount === 0) {
+      return {
+        kind: "skipped",
+        reason: `文档分诊：${markable.length} 个资源的 completed 上报全部失败，API 标记不可用`,
+        buckets: counts
+      };
+    }
+    const recheck = await aiRequest(
+      transport,
+      "resources/list-knowledge-resource",
+      { courseId: ids.courseId, classId: ids.classId, knowledgeId: ids.knowledgeId },
+      timeoutMs
+    );
+    const failureNote = failCount > 0 ? `，${failCount} 个失败` : "";
+    if (recheck.ok) {
+      const after = parseResourceList(recheck.data);
+      const pending = after.filter((entry) => entry.studyStatus !== 1);
+      if (after.length && !pending.length) {
+        return {
+          kind: "done",
+          reason: `文档分诊：已上报 ${okCount}/${markable.length} 个资源完成${failureNote}，复查全部 studyStatus=1`,
+          buckets: counts
+        };
+      }
+      return {
+        kind: "done",
+        reason: `文档分诊：服务端已收 ${okCount}/${markable.length} 个 completed 上报${failureNote}（UI 勾可能滞后——completed→studyStatus 翻转可能滞后/日级聚合，不以勾为准）`,
+        buckets: counts
+      };
+    }
+    return {
+      kind: "done",
+      reason: `文档分诊：已上报 ${okCount}/${markable.length} 个资源完成${failureNote}（复查列表不可用，不以勾为准）`,
+      buckets: counts
+    };
+  }
+
   // src/engine/sessionStore.ts
   var SESSION_STORAGE_KEY = "unipus.session.v1";
   var DEFAULT_SESSION_MAX_AGE_MS = 6 * 60 * 60 * 1e3;
@@ -25796,7 +26269,7 @@ ${q.text}`;
   }
   function defaultVersion() {
     try {
-      return true ? "1.0.0-rc.15" : "1.0.0-rc.1";
+      return true ? "1.0.0-rc.16" : "1.0.0-rc.1";
     } catch {
       return "1.0.0-rc.1";
     }
@@ -25813,7 +26286,7 @@ ${q.text}`;
       return null;
     }
   }
-  function currentHref3(win) {
+  function currentHref4(win) {
     try {
       return String(win?.location?.href ?? "");
     } catch {
@@ -26229,7 +26702,7 @@ ${q.text}`;
       this._vocabStore.loadFromStorage();
       this._aiClient = this._aiClientOverride !== void 0 ? this._aiClientOverride : this._createAiClient(this._config);
       this._apiStatus = this._aiClient && isAiConfigured(this._config) ? "未检测" : "未配置 API";
-      this._pageKind = classifyPage(currentHref3(this._win), this._doc);
+      this._pageKind = classifyPage(currentHref4(this._win), this._doc);
       if (this._pageKind === "player_v3_shell" || this._pageKind === "player_v2") {
         this._ensureBridgeHost();
       }
@@ -26340,7 +26813,7 @@ ${q.text}`;
       if (this._refreshingPageKind) return this._pageKind;
       this._refreshingPageKind = true;
       try {
-        const href = currentHref3(this._win);
+        const href = currentHref4(this._win);
         const next = this._platform ? this._platform.classifyPage(this._win, this._doc) : classifyPage(href, this._doc);
         let changed = next !== this._pageKind;
         this._pageKind = next;
@@ -26383,10 +26856,10 @@ ${q.text}`;
     _isHybridMediaPage() {
       if (this._pageKind !== "ucloud_directory") return false;
       try {
-        return hasPlayableMedia(this._doc, this._win);
+        if (hasPlayableMedia(this._doc, this._win)) return true;
       } catch {
-        return false;
       }
+      return isDocTriageApplicable(this._doc, this._win);
     }
     /**
      * 「等待登录」涓点恢复：检测到实时登录态或用户主动操作时回到「就绪」。
@@ -26604,7 +27077,7 @@ ${q.text}`;
       if (this._disposed) return;
       this._session.load();
       this.refreshPageKind();
-      const readyKey = `${this._pageKind}|${currentHref3(this._win)}|${String(
+      const readyKey = `${this._pageKind}|${currentHref4(this._win)}|${String(
         this._session.state.activeTaskId ?? ""
       )}`;
       if (this._pageReadyBusy || readyKey === this._pageReadyKey) {
@@ -26665,7 +27138,7 @@ ${q.text}`;
             return;
           }
           const batchState = this._session.state;
-          const batchHref = currentHref3(this._win);
+          const batchHref = currentHref4(this._win);
           const batchDrifted = Boolean(batchState.directoryUrl) && batchHref !== batchState.directoryUrl;
           if (batchState.activeTaskId && batchState.directoryUrl && !this._ownedByOtherTab()) {
             if (!batchDrifted && !this._isHybridMediaPage()) {
@@ -26754,7 +27227,7 @@ ${q.text}`;
           return await this._scanPlatform(currentUnitOnly, signal);
         }
         if (PLAYER_KINDS.has(this._pageKind)) {
-          const href = currentHref3(this._win);
+          const href = currentHref4(this._win);
           const [resource] = playerDirectoryTarget(href);
           if (resource) {
             this._session.requestPendingScan(currentUnitOnly);
@@ -26769,7 +27242,7 @@ ${q.text}`;
             return { ok: true };
           }
         }
-        const scanUrl = currentHref3(this._win);
+        const scanUrl = currentHref4(this._win);
         const tasks = await this._scanFn({
           currentUnitOnly,
           doc: this._doc,
@@ -26782,12 +27255,12 @@ ${q.text}`;
           return { ok: false, error: "已停止" };
         }
         const scanned = directoryResourceId(scanUrl);
-        if (scanned && scanned !== directoryResourceId(currentHref3(this._win))) {
+        if (scanned && scanned !== directoryResourceId(currentHref4(this._win))) {
           return { ok: false, error: "教材已切换，请重新扫描" };
         }
         if (!tasks.length) {
           const pageLabel = PAGE_LABELS[this._pageKind] ?? this._pageKind;
-          const currentUrl = currentHref3(this._win) || "(空)";
+          const currentUrl = currentHref4(this._win) || "(空)";
           const message = `没有找到课程任务，请先确认课程目录已加载完成（当前页面：${currentUrl}，页面类型：${pageLabel}）`;
           this._error = message;
           this._status = "需要检查";
@@ -26795,7 +27268,7 @@ ${q.text}`;
           return { ok: false, error: message };
         }
         this._session.setTasks(tasks);
-        this._session.setDirectoryUrl(currentHref3(this._win));
+        this._session.setDirectoryUrl(currentHref4(this._win));
         this._session.setActiveTask("");
         this._logger.success(`扫描完成，共发现 ${tasks.length} 项任务`);
         this._status = "就绪";
@@ -26856,14 +27329,14 @@ ${q.text}`;
         return { ok: false, error: "已停止" };
       }
       if (!tasks.length) {
-        const message = `没有找到${platform.displayName}课程任务，请先确认课程目录已加载完成（当前页面：${currentHref3(this._win) || "(空)"}）`;
+        const message = `没有找到${platform.displayName}课程任务，请先确认课程目录已加载完成（当前页面：${currentHref4(this._win) || "(空)"}）`;
         this._error = message;
         this._status = "需要检查";
         this._logger.error(message);
         return { ok: false, error: message };
       }
       this._session.setTasks(tasks);
-      this._session.setDirectoryUrl(currentHref3(this._win));
+      this._session.setDirectoryUrl(currentHref4(this._win));
       this._session.setActiveTask("");
       this._logger.success(`扫描完成，共发现 ${tasks.length} 项${platform.displayName}任务`);
       this._status = "就绪";
@@ -28248,7 +28721,7 @@ ${q.text}`;
       return state.tasks.find((task) => String(task.id) === state.activeTaskId) ?? null;
     }
     _directoryUrl() {
-      const href = currentHref3(this._win);
+      const href = currentHref4(this._win);
       if (href && (DIRECTORY_ROUTE_RE.test(href) || hasDirectoryContainers(this._doc))) {
         return href;
       }
@@ -28364,7 +28837,7 @@ ${q.text}`;
       const autoSubmit = forceAutoSubmit ? true : this._config.auto_submit;
       const effectiveConfig = forceAutoSubmit ? { ...this._config, auto_submit: true } : { ...this._config };
       const orchestrator = this._createOrchestrator(doc, this._win, signal, forceAutoSubmit);
-      const url = currentHref3(this._win);
+      const url = currentHref4(this._win);
       const result = await orchestrator.solveV2Task({
         doc,
         win: this._win,
@@ -28499,14 +28972,14 @@ ${q.text}`;
     }
     _v3UrlCandidates(frame, frameWin) {
       return uniqueUrls([
-        currentHref3(this._win),
+        currentHref4(this._win),
         String(frame?.getAttribute?.("src") ?? ""),
         safeFrameHref(frameWin ?? null)
       ]);
     }
     /** 新版任务在 `/course-v3:` 下必须有锚点，否则报错不执行。 */
     _assertAnchorPlan(plan, frameSrc = "") {
-      const route = currentHref3(this._win);
+      const route = currentHref4(this._win);
       if (plan.mode !== "anchor") return "";
       if (plan.anchor) return "";
       if (/\/course-v3:/.test(route) || /\/course-v3:/.test(frameSrc)) {
@@ -28937,7 +29410,7 @@ ${q.text}`;
     const unsubscribeLog = logger.subscribe((entry) => {
       bridge.notifyParent("logEvent", entry);
     });
-    const pageKind = classifyPage(currentHref3(pageWin), pageDoc);
+    const pageKind = classifyPage(currentHref4(pageWin), pageDoc);
     const workerSleep = options.sleepFn ?? ((ms) => sleep(ms));
     const handle = {
       bridge,
@@ -28948,7 +29421,7 @@ ${q.text}`;
           const incoming = validateConfig(nextConfig);
           workerConfig = incoming;
           logger.setConfig(incoming);
-          handle.pageKind = classifyPage(currentHref3(pageWin), pageDoc);
+          handle.pageKind = classifyPage(currentHref4(pageWin), pageDoc);
         } catch (error) {
           logger.warn(`子页面配置刷新失败：${errorMessage2(error)}`);
         }
@@ -29003,7 +29476,7 @@ ${q.text}`;
           { sleepFn: workerSleep }
         );
       }
-      if (mode === "anchor" && /\/course-v3:/.test(currentHref3(pageWin))) {
+      if (mode === "anchor" && /\/course-v3:/.test(currentHref4(pageWin))) {
         throw new Error("新版任务没有明确的正文锚点");
       }
       return captureTaskScope(pageDoc, pageWin);
@@ -29110,7 +29583,7 @@ ${q.text}`;
           retryHint: typeof record?.retryHint === "string" ? record.retryHint : "",
           onCrossOriginQuizFrame,
           confirmInParent,
-          urlCandidates: urlCandidates.length ? urlCandidates : uniqueUrls([currentHref3(pageWin)]),
+          urlCandidates: urlCandidates.length ? urlCandidates : uniqueUrls([currentHref4(pageWin)]),
           openId
         });
         const hasScore = "score" in result && result.score !== void 0;
@@ -29127,10 +29600,10 @@ ${q.text}`;
       }
     };
     bridge.registerHandler("ping", () => {
-      handle.pageKind = classifyPage(currentHref3(pageWin), pageDoc);
+      handle.pageKind = classifyPage(currentHref4(pageWin), pageDoc);
       return {
         pong: true,
-        url: currentHref3(pageWin),
+        url: currentHref4(pageWin),
         pageKind: handle.pageKind,
         ready: true
       };
@@ -29152,7 +29625,7 @@ ${q.text}`;
       () => capturePageStructureSnapshot({
         doc: pageDoc,
         win: pageWin,
-        pageKind: classifyPage(currentHref3(pageWin), pageDoc),
+        pageKind: classifyPage(currentHref4(pageWin), pageDoc),
         logs: logger.snapshot(),
         secrets: extractConfigSecrets(workerConfig)
       })
@@ -29190,7 +29663,7 @@ ${q.text}`;
       const result = await orchestrator.solveV2Task({
         doc: pageDoc,
         win: pageWin,
-        url: currentHref3(pageWin),
+        url: currentHref4(pageWin),
         urlCandidates,
         openId,
         signal,
@@ -29356,37 +29829,6 @@ ${q.text}`;
         cleanups.length = 0;
       }
     };
-  }
-
-  // src/platforms/url.ts
-  function currentHref4(win) {
-    try {
-      return String(win?.location?.href ?? "");
-    } catch {
-      return "";
-    }
-  }
-  function hostOf(url) {
-    try {
-      return new URL(String(url ?? "")).hostname.toLowerCase();
-    } catch {
-      return "";
-    }
-  }
-  function pathOf(url) {
-    try {
-      return new URL(String(url ?? "")).pathname;
-    } catch {
-      return "";
-    }
-  }
-  function routeOf(url) {
-    try {
-      const parsed = new URL(String(url ?? ""));
-      return `${parsed.pathname}${parsed.search}${parsed.hash}`;
-    } catch {
-      return "";
-    }
   }
 
   // src/platforms/dom.ts
@@ -29838,7 +30280,7 @@ ${q.text}`;
   function isExamPage(doc, win) {
     const targetDoc = doc ?? null;
     const targetWin = win ?? targetDoc?.defaultView ?? null;
-    if (urlLooksLikeExam(currentHref4(targetWin))) return true;
+    if (urlLooksLikeExam(currentHref3(targetWin))) return true;
     if (domLooksLikeExam(targetDoc, targetWin)) return true;
     if (textLooksLikeExam(targetDoc)) return true;
     return false;
@@ -31983,7 +32425,7 @@ ${q.text}`;
   var BRIDGE_TIMEOUT_MS = 1600;
   function pageKindFrom(win, doc) {
     if (!doc && !win) return "other";
-    const href = currentHref4(win);
+    const href = currentHref3(win);
     const path = pathOf(href);
     const route = routeOf(href) || path;
     if (LOGIN_PATH_RE.test(href) || hasVisiblePasswordForm(doc, win)) return "login";
@@ -32049,7 +32491,7 @@ ${q.text}`;
         task_kind: kind,
         platform: "chaoxing",
         _element: node,
-        _directory_url: currentHref4(win)
+        _directory_url: currentHref3(win)
       });
     }
     return tasks;
@@ -32090,7 +32532,7 @@ ${q.text}`;
       task_kind: payload.kind,
       platform: "chaoxing",
       _element: null,
-      _directory_url: currentHref4(win)
+      _directory_url: currentHref3(win)
     };
   }
   function requestFromFrame(win, frame, message, responseType, timeoutMs = BRIDGE_TIMEOUT_MS) {
@@ -32245,7 +32687,7 @@ ${q.text}`;
       });
     },
     catalogUrl(win, doc) {
-      return pageKindFrom(win, doc) === "catalog" ? currentHref4(win) : "";
+      return pageKindFrom(win, doc) === "catalog" ? currentHref3(win) : "";
     },
     async scanTasks(options) {
       const win = options.win ?? null;
@@ -32409,10 +32851,10 @@ ${q.text}`;
       supportedTaskKinds: ["video", "document", "quiz", "homework", "unknown"]
     },
     classifyPage(win, doc) {
-      return classifyPage(currentHref4(win), doc);
+      return classifyPage(currentHref3(win), doc);
     },
     pageKind(win, doc) {
-      return pageKindOf(classifyPage(currentHref4(win), doc));
+      return pageKindOf(classifyPage(currentHref3(win), doc));
     },
     readLoginState(win) {
       const token = readLiveToken(win);
@@ -32424,7 +32866,7 @@ ${q.text}`;
       };
     },
     catalogUrl(win, doc) {
-      return classifyPage(currentHref4(win), doc) === "ucloud_directory" ? currentHref4(win) : "";
+      return classifyPage(currentHref3(win), doc) === "ucloud_directory" ? currentHref3(win) : "";
     },
     async scanTasks(options) {
       return scanTasks({
@@ -32444,81 +32886,6 @@ ${q.text}`;
       });
     }
   };
-
-  // src/platforms/zhihuishuSecret.ts
-  var ZHS_SECRET_IV = "1g3qqdh4jvbskb9x";
-  var ZHS_EXAM_SECRET_KEY = "onbfhdyvz8x7otrp";
-  var ZHS_AI_SECRET_KEY = "hw2fdlwcj4cs1mx7";
-  function zhsTimestamp(nowMs) {
-    const ms = typeof nowMs === "number" && Number.isFinite(nowMs) ? nowMs : Date.now();
-    return Math.floor(ms / 1e3) * 1e3;
-  }
-  function getSubtleCrypto2() {
-    try {
-      const candidate = globalThis.crypto ?? (typeof window !== "undefined" ? window.crypto : void 0);
-      if (candidate?.subtle) return candidate.subtle;
-    } catch {
-    }
-    return null;
-  }
-  function keyBytes(key) {
-    const bytes = utf8Encode(key);
-    if (bytes.length !== 16) {
-      throw new Error(`智慧树 secretStr 密钥必须为 16 字节，实际 ${bytes.length}`);
-    }
-    return bytes;
-  }
-  function ivBytes() {
-    return utf8Encode(ZHS_SECRET_IV);
-  }
-  function pkcs7Pad(data) {
-    const pad = 16 - data.length % 16;
-    const out = new Uint8Array(data.length + pad);
-    out.set(data);
-    out.fill(pad, data.length);
-    return out;
-  }
-  async function aesCbcEncryptB64(plain, key) {
-    const data = utf8Encode(plain);
-    const subtle = getSubtleCrypto2();
-    if (subtle) {
-      try {
-        const cryptoKey = await subtle.importKey(
-          "raw",
-          keyBytes(key),
-          { name: "AES-CBC" },
-          false,
-          ["encrypt"]
-        );
-        const out2 = await subtle.encrypt(
-          { name: "AES-CBC", iv: ivBytes() },
-          cryptoKey,
-          data
-        );
-        return base64Encode(new Uint8Array(out2));
-      } catch {
-      }
-    }
-    const padded = pkcs7Pad(data);
-    const keyArr = keyBytes(key);
-    const iv = ivBytes();
-    const out = new Uint8Array(padded.length);
-    let prev = iv;
-    for (let offset = 0; offset < padded.length; offset += 16) {
-      const block = padded.subarray(offset, offset + 16);
-      const xored = new Uint8Array(16);
-      for (let i = 0; i < 16; i += 1) xored[i] = block[i] ^ prev[i];
-      const encrypted = aes128EcbEncrypt(xored, keyArr);
-      out.set(encrypted, offset);
-      prev = encrypted;
-    }
-    return base64Encode(out);
-  }
-  async function zhsSecretEncrypt(payload, key, dateFormate) {
-    const ts = zhsTimestamp(dateFormate);
-    const secretStr = await aesCbcEncryptB64(JSON.stringify(payload), key);
-    return { secretStr, dateFormate: ts };
-  }
 
   // src/platforms/examloopApi.ts
   var EXAMLOOP_PATH_RE = /^\/exam\/(\d+)\/(\d+)\/(\d+)\/(\d+)\/?$/;
@@ -32556,9 +32923,9 @@ ${q.text}`;
     };
   }
   var EXAM_BASE = "https://studentexamtest.zhihuishu.com/gateway/t/v1";
-  var AI_BASE = "https://kg-ai-run.zhihuishu.com/run/gateway/t";
-  var DEFAULT_TIMEOUT_MS = 2e4;
-  function jsonOf(text) {
+  var AI_BASE2 = "https://kg-ai-run.zhihuishu.com/run/gateway/t";
+  var DEFAULT_TIMEOUT_MS2 = 2e4;
+  function jsonOf2(text) {
     try {
       return JSON.parse(text);
     } catch {
@@ -32583,11 +32950,11 @@ ${q.text}`;
     timeoutMs;
     constructor(options = {}) {
       this.transport = options.transport ?? gmRequestPromise;
-      this.timeoutMs = Math.max(1e3, Math.trunc(options.timeoutMs ?? DEFAULT_TIMEOUT_MS));
+      this.timeoutMs = Math.max(1e3, Math.trunc(options.timeoutMs ?? DEFAULT_TIMEOUT_MS2));
     }
     async request(family, path, payload, method) {
       const key = family === "exam" ? ZHS_EXAM_SECRET_KEY : ZHS_AI_SECRET_KEY;
-      const base = family === "exam" ? EXAM_BASE : AI_BASE;
+      const base = family === "exam" ? EXAM_BASE : AI_BASE2;
       let params;
       try {
         params = await zhsSecretEncrypt(payload, key);
@@ -32626,7 +32993,7 @@ ${q.text}`;
           error: error instanceof Error ? error.message : String(error)
         };
       }
-      const body = jsonOf(String(response.text ?? ""));
+      const body = jsonOf2(String(response.text ?? ""));
       const code = body && typeof body === "object" && "code" in body ? Number(body.code) : Number.NaN;
       const message = body && typeof body === "object" && "message" in body ? String(body.message ?? "") : "";
       const data = body && typeof body === "object" && "data" in body ? body.data ?? null : null;
@@ -32747,7 +33114,7 @@ ${q.text}`;
   var LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
   var MAX_PROMPT_QUESTIONS3 = 60;
   var DEFAULT_HEARTBEAT_MS2 = 1e4;
-  var DEFAULT_DOM_SETTLE_MS = 2e3;
+  var DEFAULT_DOM_SETTLE_MS2 = 2e3;
   var DEFAULT_SUBMIT_VERIFY_MS3 = 8e3;
   var EXAMLOOP_TYPE_BY_CODE = {
     1: "single_choice",
@@ -32756,7 +33123,7 @@ ${q.text}`;
   };
   function isExamloopExamPage(doc, win) {
     const targetWin = win ?? doc?.defaultView ?? null;
-    return parseExamloopUrl(currentHref4(targetWin)) !== null;
+    return parseExamloopUrl(currentHref3(targetWin)) !== null;
   }
   function delay3(ms) {
     return new Promise((resolve) => {
@@ -33284,7 +33651,7 @@ ${q.text}`;
     const before = currentArea(doc);
     const textBefore = before ? quizText(before) : "";
     safeClick(tile, win);
-    const deadline = Date.now() + Math.max(200, Math.trunc(options.domSettleMs ?? DEFAULT_DOM_SETTLE_MS));
+    const deadline = Date.now() + Math.max(200, Math.trunc(options.domSettleMs ?? DEFAULT_DOM_SETTLE_MS2));
     while (Date.now() < deadline) {
       await delay3(60);
       const area = currentArea(doc);
@@ -33525,7 +33892,7 @@ ${q.text}`;
     const win = options.win ?? doc?.defaultView ?? null;
     if (options.signal?.aborted) return { outcome: "error", reason: "已停止" };
     if (!doc) return { outcome: "error", reason: "无法定位当前文档" };
-    const entry = parseExamloopUrl(currentHref4(win));
+    const entry = parseExamloopUrl(currentHref3(win));
     if (entry) {
       const apiResult = await runExamloopApiRoute(entry, options);
       if (apiResult) return apiResult;
@@ -33534,370 +33901,6 @@ ${q.text}`;
       options.logger?.info?.("examloop：URL 无段式 ID，使用 DOM 路线");
     }
     return runExamloopDomRoute(doc, win, options);
-  }
-
-  // src/platforms/docTriage.ts
-  var AI_BASE2 = "https://kg-ai-run.zhihuishu.com/run/gateway/t";
-  var DEFAULT_TIMEOUT_MS2 = 2e4;
-  var DEFAULT_INTERVAL_MS = 1500;
-  var DEFAULT_DOM_SETTLE_MS2 = 1200;
-  var LEARN_PAGE_RE = /learnPage\/(\d{15,})\/(\d{15,})\/(\d{2,})/;
-  var LONG_ID_RE = /^\d{15,}$/;
-  var CLASS_ID_RE = /^\d{2,}$/;
-  function parseLearnPageLeafUrl(href) {
-    const match = LEARN_PAGE_RE.exec(String(href ?? ""));
-    if (!match) return null;
-    return { courseId: match[1], knowledgeId: match[2], classId: match[3] };
-  }
-  function activeLeafDocIds(doc) {
-    let element = null;
-    try {
-      element = doc?.querySelector(".section-item-collapse-info.active") ?? null;
-    } catch {
-      return {};
-    }
-    if (!element) return {};
-    const out = {};
-    for (const attr5 of [...element.attributes]) {
-      const value = String(attr5.value ?? "").trim();
-      const name = attr5.name.toLowerCase();
-      if (/knowledge|node/.test(name)) {
-        if (LONG_ID_RE.test(value)) out.knowledgeId ??= value;
-      } else if (/course|scmap/.test(name)) {
-        if (LONG_ID_RE.test(value)) out.courseId ??= value;
-      } else if (/class/.test(name)) {
-        if (CLASS_ID_RE.test(value)) out.classId ??= value;
-      }
-    }
-    return out;
-  }
-  function resolveDocLeafIds(doc, win) {
-    const fromUrl = parseLearnPageLeafUrl(currentHref4(win));
-    const fromLeaf = activeLeafDocIds(doc);
-    const courseId = fromUrl?.courseId && LONG_ID_RE.test(fromUrl.courseId) ? fromUrl.courseId : fromLeaf.courseId && LONG_ID_RE.test(fromLeaf.courseId) ? fromLeaf.courseId : "";
-    const knowledgeId = fromUrl?.knowledgeId && LONG_ID_RE.test(fromUrl.knowledgeId) ? fromUrl.knowledgeId : fromLeaf.knowledgeId && LONG_ID_RE.test(fromLeaf.knowledgeId) ? fromLeaf.knowledgeId : "";
-    const classId = fromUrl?.classId && CLASS_ID_RE.test(fromUrl.classId) ? fromUrl.classId : fromLeaf.classId && CLASS_ID_RE.test(fromLeaf.classId) ? fromLeaf.classId : "";
-    if (!courseId || !knowledgeId || !classId) return null;
-    return {
-      courseId,
-      knowledgeId,
-      classId,
-      source: fromUrl ? "url" : "active-leaf"
-    };
-  }
-  function isZhihuishuLearnHost(host) {
-    return host.endsWith("zhihuishu.com") || host.endsWith("polymas.com");
-  }
-  function channelOf(detail) {
-    const raw = detail.channel ?? detail.distributeChannel ?? detail.channelType;
-    const num = Number(raw);
-    return Number.isFinite(num) ? num : 0;
-  }
-  function bucketResourceDetail(detail) {
-    if (!detail || typeof detail !== "object") return "other";
-    const dist = Number(detail.resourcesDataType ?? 0);
-    if (dist === 3 || dist === 2) return "video";
-    if (dist === 6 || dist === 12) return "external";
-    if (dist === 23) return channelOf(detail) === 7 ? "other" : "external";
-    if (dist === 1) return "text";
-    if (dist === 4) return "office";
-    return "other";
-  }
-  function toDocResource(item) {
-    if (!item || typeof item !== "object") return null;
-    const record = item;
-    const detail = record.resourcesDetail ?? record.detail ?? null;
-    if (!detail || typeof detail !== "object") return null;
-    const uid = String(detail.resourcesUid ?? record.resourcesUid ?? "").trim();
-    if (!uid) return null;
-    return {
-      uid,
-      name: String(detail.resourcesName ?? record.resourcesName ?? "").trim(),
-      bucket: bucketResourceDetail(detail),
-      studyStatus: Number(record.studyStatus ?? 0) || 0
-    };
-  }
-  function parseResourceList(data) {
-    const record = data && typeof data === "object" ? data : {};
-    const raw = Array.isArray(record.resourceList) ? record.resourceList : Array.isArray(record.list) ? record.list : Array.isArray(data) ? data : [];
-    const out = [];
-    for (const item of raw) {
-      const entry = toDocResource(item);
-      if (entry) out.push(entry);
-    }
-    return out;
-  }
-  function countBuckets(entries) {
-    const counts = {
-      external: 0,
-      text: 0,
-      office: 0,
-      video: 0,
-      other: 0
-    };
-    for (const entry of entries) counts[entry.bucket] += 1;
-    return counts;
-  }
-  function bucketsText(counts) {
-    const parts = [];
-    if (counts.external) parts.push(`外链 ${counts.external}`);
-    if (counts.text) parts.push(`文本 ${counts.text}`);
-    if (counts.office) parts.push(`pdf/ppt ${counts.office}`);
-    if (counts.video) parts.push(`视频 ${counts.video}`);
-    if (counts.other) parts.push(`其他 ${counts.other}`);
-    return parts.length ? parts.join("、") : "无资源";
-  }
-  function jsonOf2(text) {
-    try {
-      return JSON.parse(text);
-    } catch {
-    }
-    const start = text.indexOf("{");
-    const end = text.lastIndexOf("}");
-    if (start >= 0 && end > start) {
-      try {
-        return JSON.parse(text.slice(start, end + 1));
-      } catch {
-      }
-    }
-    return void 0;
-  }
-  async function aiRequest(transport, path, payload, timeoutMs) {
-    let params;
-    try {
-      params = await zhsSecretEncrypt(payload, ZHS_AI_SECRET_KEY);
-    } catch (error) {
-      return {
-        ok: false,
-        status: 0,
-        code: -1,
-        data: null,
-        error: `secretStr 加密失败：${error instanceof Error ? error.message : String(error)}`
-      };
-    }
-    let response;
-    try {
-      response = await transport({
-        method: "POST",
-        url: `${AI_BASE2}/${path}`,
-        headers: { "Content-Type": "application/json;charset=UTF-8" },
-        data: JSON.stringify(params),
-        timeout: timeoutMs
-      });
-    } catch (error) {
-      return {
-        ok: false,
-        status: 0,
-        code: -1,
-        data: null,
-        error: error instanceof Error ? error.message : String(error)
-      };
-    }
-    const body = jsonOf2(String(response.text ?? ""));
-    const code = body && "code" in body ? Number(body.code) : Number.NaN;
-    const statusOk = response.status >= 200 && response.status < 300;
-    return {
-      ok: statusOk && Number.isFinite(code) && code === 200,
-      status: response.status,
-      code: Number.isFinite(code) ? code : -1,
-      data: body && "data" in body ? body.data ?? null : null
-    };
-  }
-  function knowledgeProgressOf(data, knowledgeId) {
-    const themes = data?.cakeThemeList;
-    if (!Array.isArray(themes)) return null;
-    for (const theme of themes) {
-      const list = theme?.knowledgeList;
-      if (!Array.isArray(list)) continue;
-      for (const knowledge of list) {
-        const record = knowledge;
-        if (String(record.knowledgeId ?? "") === knowledgeId) {
-          const progress = Number(record.studyProgress);
-          return Number.isFinite(progress) ? progress : null;
-        }
-      }
-    }
-    return null;
-  }
-  function resourceCardElements(doc) {
-    try {
-      return [...doc?.querySelectorAll(".resources-list > *") ?? []];
-    } catch {
-      return [];
-    }
-  }
-  async function triageDocumentLeaf(options) {
-    const doc = options.doc ?? null;
-    const win = options.win ?? doc?.defaultView ?? null;
-    const logger = options.logger;
-    const transport = options.request ?? gmRequestPromise;
-    const timeoutMs = Math.max(1e3, Math.trunc(options.timeoutMs ?? DEFAULT_TIMEOUT_MS2));
-    const intervalMs = Math.max(0, Math.trunc(options.intervalMs ?? DEFAULT_INTERVAL_MS));
-    const domSettleMs = Math.max(0, Math.trunc(options.domSettleMs ?? DEFAULT_DOM_SETTLE_MS2));
-    const sleep2 = options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
-    if (options.signal?.aborted) return { kind: "error", reason: "已停止" };
-    const href = currentHref4(win);
-    const notApplicable = {
-      kind: "not_applicable",
-      reason: "非智慧树 learnPage 页面，不做文档分诊"
-    };
-    if (!isZhihuishuLearnHost(hostOf(href))) return notApplicable;
-    const ids = resolveDocLeafIds(doc, win);
-    if (!ids) {
-      const learnPageShaped = pathOf(href).includes("learnPage") || Boolean(doc?.querySelector(".section-item-collapse-info"));
-      if (!learnPageShaped) return notApplicable;
-      return {
-        kind: "not_ready",
-        reason: "智慧树 learnPage 页面但未能定位 courseId/knowledgeId/classId（URL 或活动叶子），暂不做文档分诊"
-      };
-    }
-    logger?.info?.(
-      `文档分诊：courseId=${ids.courseId} knowledgeId=${ids.knowledgeId}（来源 ${ids.source}）`
-    );
-    const listed = await aiRequest(
-      transport,
-      "resources/list-knowledge-resource",
-      { courseId: ids.courseId, classId: ids.classId, knowledgeId: ids.knowledgeId },
-      timeoutMs
-    );
-    if (!listed.ok) {
-      const cards = resourceCardElements(doc);
-      if (!cards.length) {
-        return {
-          kind: "skipped",
-          reason: `文档分诊：list-knowledge-resource 不可用（code ${listed.code}${listed.error ? `，${listed.error}` : ""}）且页面无 .resources-list 资源卡`
-        };
-      }
-      logger?.warn?.(
-        `文档分诊：list-knowledge-resource 不可用（code ${listed.code}），回退 DOM 兜底点击 ${cards.length} 张资源卡`
-      );
-      for (const card of cards) {
-        try {
-          safeClick(card, win);
-        } catch {
-        }
-      }
-      if (domSettleMs > 0) await sleep2(domSettleMs);
-      if (options.signal?.aborted) return { kind: "error", reason: "已停止" };
-      return {
-        kind: "done",
-        reason: `文档分诊（DOM 兜底）：已点击 ${cards.length} 张资源卡，站方点击处理应已发出 completed/study 上报`,
-        buckets: null
-      };
-    }
-    const entries = parseResourceList(listed.data);
-    if (!entries.length) {
-      return { kind: "skipped", reason: "文档分诊：资源列表为空，无可标记资源" };
-    }
-    const counts = countBuckets(entries);
-    logger?.info?.(`文档分诊：共 ${entries.length} 个资源（${bucketsText(counts)}）`);
-    if (counts.video > 0) {
-      return {
-        kind: "video",
-        reason: `文档分诊：命中视频资源 ${counts.video} 个，交回播放路线`,
-        buckets: counts
-      };
-    }
-    if (entries.every((entry) => entry.studyStatus === 1)) {
-      const basic = await aiRequest(
-        transport,
-        "knowledge-study/course-basic",
-        { courseId: ids.courseId, classId: ids.classId },
-        timeoutMs
-      );
-      const progress = basic.ok ? knowledgeProgressOf(basic.data, ids.knowledgeId) : null;
-      return {
-        kind: "already_done",
-        reason: progress === 100 ? `文档分诊：知识点进度 ${progress}% 且 ${entries.length} 个资源 studyStatus 全为 1` : `文档分诊：${entries.length} 个资源 studyStatus 全为 1`,
-        buckets: counts
-      };
-    }
-    const markable = entries.filter(
-      (entry) => (entry.bucket === "external" || entry.bucket === "text" || entry.bucket === "office") && entry.studyStatus !== 1
-    );
-    if (!markable.length) {
-      return {
-        kind: "skipped",
-        reason: `文档分诊：无未完成的标记类资源（${bucketsText(counts)}）`,
-        buckets: counts
-      };
-    }
-    logger?.info?.(`文档分诊：开始标记 ${markable.length} 个资源（间隔 ${intervalMs}ms）`);
-    let okCount = 0;
-    let failCount = 0;
-    for (let index = 0; index < markable.length; index += 1) {
-      const resource = markable[index];
-      if (options.signal?.aborted) return { kind: "error", reason: "已停止" };
-      const completed = await aiRequest(
-        transport,
-        "studyRecord/completed",
-        {
-          courseId: ids.courseId,
-          knowledgeId: ids.knowledgeId,
-          classId: ids.classId,
-          resourcesUid: resource.uid,
-          watchUId: 1
-        },
-        timeoutMs
-      );
-      if (completed.ok) {
-        okCount += 1;
-        await aiRequest(
-          transport,
-          "studyRecord/study",
-          {
-            courseId: ids.courseId,
-            resourceId: resource.uid,
-            knowledgeId: ids.knowledgeId,
-            source: 1,
-            studyFileType: 2
-          },
-          timeoutMs
-        ).catch(() => void 0);
-      } else {
-        failCount += 1;
-        logger?.warn?.(
-          `文档分诊：completed 失败（${resource.name || resource.uid}，code ${completed.code}）`
-        );
-      }
-      if (index < markable.length - 1 && intervalMs > 0) await sleep2(intervalMs);
-    }
-    if (options.signal?.aborted) return { kind: "error", reason: "已停止" };
-    if (okCount === 0) {
-      return {
-        kind: "skipped",
-        reason: `文档分诊：${markable.length} 个资源的 completed 上报全部失败，API 标记不可用`,
-        buckets: counts
-      };
-    }
-    const recheck = await aiRequest(
-      transport,
-      "resources/list-knowledge-resource",
-      { courseId: ids.courseId, classId: ids.classId, knowledgeId: ids.knowledgeId },
-      timeoutMs
-    );
-    const failureNote = failCount > 0 ? `，${failCount} 个失败` : "";
-    if (recheck.ok) {
-      const after = parseResourceList(recheck.data);
-      const pending = after.filter((entry) => entry.studyStatus !== 1);
-      if (after.length && !pending.length) {
-        return {
-          kind: "done",
-          reason: `文档分诊：已上报 ${okCount}/${markable.length} 个资源完成${failureNote}，复查全部 studyStatus=1`,
-          buckets: counts
-        };
-      }
-      return {
-        kind: "done",
-        reason: `文档分诊：服务端已收 ${okCount}/${markable.length} 个 completed 上报${failureNote}（UI 勾可能滞后——completed→studyStatus 翻转可能滞后/日级聚合，不以勾为准）`,
-        buckets: counts
-      };
-    }
-    return {
-      kind: "done",
-      reason: `文档分诊：已上报 ${okCount}/${markable.length} 个资源完成${failureNote}（复查列表不可用，不以勾为准）`,
-      buckets: counts
-    };
   }
 
   // src/platforms/linkPlatform.ts
@@ -33914,7 +33917,7 @@ ${q.text}`;
   var CATALOG_LINK_SELECTOR = "a[href], [data-url], [data-href], [data-link]";
   function pageKindFrom2(config, win, doc) {
     if (!doc && !win) return "other";
-    const href = currentHref4(win);
+    const href = currentHref3(win);
     const path = pathOf(href);
     const route = routeOf(href) || path;
     if (config.loginPathRe.test(path) || hasVisiblePasswordForm(doc, win)) return "login";
@@ -34041,13 +34044,13 @@ ${q.text}`;
         });
       },
       catalogUrl(win, doc) {
-        return pageKindFrom2(config, win, doc) === "catalog" ? currentHref4(win) : "";
+        return pageKindFrom2(config, win, doc) === "catalog" ? currentHref3(win) : "";
       },
       async scanTasks(options) {
         const win = options.win ?? options.doc?.defaultView ?? null;
         const doc = options.doc ?? null;
         await expandCollapsedHeaders(doc, win, config);
-        return scanCatalogCards(doc, config.id, profile, win, currentHref4(win));
+        return scanCatalogCards(doc, config.id, profile, win, currentHref3(win));
       },
       async openTask(task, context) {
         if (context.signal?.aborted) return "skipped";
@@ -34061,17 +34064,23 @@ ${q.text}`;
           safeClick(element, context.win);
           return "opened";
         }
-        await expandCollapsedHeaders(context.doc ?? null, context.win ?? null, config);
-        const fresh = scanCatalogCards(
-          context.doc ?? null,
-          config.id,
-          profile,
-          context.win ?? null,
-          currentHref4(context.win ?? null)
-        );
-        const match = fresh.find((item) => item.id === task.id) ?? fresh.find(
-          (item) => item.l1_title === task.l1_title && String(item.unit_label ?? "") === String(task.unit_label ?? "")
-        );
+        let match;
+        for (let attempt = 0; attempt < 3 && !match; attempt += 1) {
+          if (attempt > 0) {
+            await new Promise((resolve) => setTimeout(resolve, 1500));
+          }
+          await expandCollapsedHeaders(context.doc ?? null, context.win ?? null, config);
+          const fresh = scanCatalogCards(
+            context.doc ?? null,
+            config.id,
+            profile,
+            context.win ?? null,
+            currentHref3(context.win ?? null)
+          );
+          match = fresh.find((item) => item.id === task.id) ?? fresh.find(
+            (item) => item.l1_title === task.l1_title && String(item.unit_label ?? "") === String(task.unit_label ?? "")
+          );
+        }
         if (match?._element && match._element.isConnected) {
           context.logger?.info(`重新定位${config.displayName}任务：${match.l1_title || match.display}`);
           safeClick(match._element, context.win);
@@ -34341,7 +34350,7 @@ ${q.text}`;
     preScanExpand: {
       selector: ".el-collapse-item__header",
       rounds: 3,
-      settleMs: 350
+      settleMs: 600
     },
     titleSelectors: [
       // AI 智慧课程：单元/模块头在前（unitOf 也复用这组选择器），叶子标题 .title-text 在后
@@ -39972,7 +39981,7 @@ ${q.text}`;
   // src/index.ts
   var VERSION = (() => {
     try {
-      return true ? "1.0.0-rc.15" : "1.0.0-rc.1";
+      return true ? "1.0.0-rc.16" : "1.0.0-rc.1";
     } catch {
       return "1.0.0-rc.1";
     }
