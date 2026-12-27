@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         UnipusAI-Helper (U校园 AI 版全功能助手)
 // @namespace    https://github.com/byan33372-rgb/UnipusAI-Helper-Multi
-// @version      1.0.0-rc.17
+// @version      1.0.0-rc.18
 // @description  U 校园 AI 版自动化学习助手（多平台适配：U校园/雨课堂/知到）：支持双代播放器(course-v2/v3)、官方答案接口、OpenAI 兼容大模型、全题型自动作答、虚拟麦克风口语注入、学习时长模式与悬浮工作台。
 // @author       byan33372-rgb
 // @copyright    YSJohnson contributors (AGPL-3.0); independent build maintained by byan33372-rgb
@@ -25185,7 +25185,7 @@ ${q.text}`;
     );
     const listed = await aiRequest(
       transport,
-      "resources/list-knowledge-resource",
+      "stu/resources/list-knowledge-resource",
       { courseId: ids.courseId, classId: ids.classId, knowledgeId: ids.knowledgeId },
       timeoutMs
     );
@@ -25230,7 +25230,7 @@ ${q.text}`;
     if (entries.every((entry) => entry.studyStatus === 1)) {
       const basic = await aiRequest(
         transport,
-        "knowledge-study/course-basic",
+        "stu/knowledge-study/course-basic",
         { courseId: ids.courseId, classId: ids.classId },
         timeoutMs
       );
@@ -25259,7 +25259,7 @@ ${q.text}`;
       if (options.signal?.aborted) return { kind: "error", reason: "已停止" };
       const completed = await aiRequest(
         transport,
-        "studyRecord/completed",
+        "stu/studyRecord/completed",
         {
           courseId: ids.courseId,
           knowledgeId: ids.knowledgeId,
@@ -25273,7 +25273,7 @@ ${q.text}`;
         okCount += 1;
         await aiRequest(
           transport,
-          "studyRecord/study",
+          "stu/studyRecord/study",
           {
             courseId: ids.courseId,
             resourceId: resource.uid,
@@ -25301,7 +25301,7 @@ ${q.text}`;
     }
     const recheck = await aiRequest(
       transport,
-      "resources/list-knowledge-resource",
+      "stu/resources/list-knowledge-resource",
       { courseId: ids.courseId, classId: ids.classId, knowledgeId: ids.knowledgeId },
       timeoutMs
     );
@@ -26269,7 +26269,7 @@ ${q.text}`;
   }
   function defaultVersion() {
     try {
-      return true ? "1.0.0-rc.17" : "1.0.0-rc.1";
+      return true ? "1.0.0-rc.18" : "1.0.0-rc.1";
     } catch {
       return "1.0.0-rc.1";
     }
@@ -39998,7 +39998,7 @@ ${q.text}`;
   // src/index.ts
   var VERSION = (() => {
     try {
-      return true ? "1.0.0-rc.17" : "1.0.0-rc.1";
+      return true ? "1.0.0-rc.18" : "1.0.0-rc.1";
     } catch {
       return "1.0.0-rc.1";
     }
