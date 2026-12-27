@@ -11,7 +11,7 @@ import { hasVisiblePasswordForm, readPageLoginState } from './login';
 import { scanCatalogCards, type CardScanProfile } from './dom';
 import { isExamPage } from './examGuard';
 import { isExamloopExamPage, solveExamloopPage } from './examloop';
-import { triageDocumentLeaf } from './docTriage';
+import { isDocTriageApplicable, triageDocumentLeaf } from './docTriage';
 import { playMediaToEnd } from './media';
 import { solveQuizPage } from './quizSolver';
 import { resolveQuizDocument } from './quizParser';
@@ -385,6 +385,30 @@ export function createLinkPlatform(config: LinkPlatformConfig): PlatformAdapter 
           // not_ready / skipped：智慧树 learnPage 族但定位不到 ID 或双路不可用
           return { outcome: 'skipped_unsupported', reason: triage.reason };
         }
+      }
+      // 文档叶误判 quiz/document：learnPage 文档叶的资源卡/预览区可能命中 quiz 类
+      // （WEAK `[class*="question"]`）或文档类类名；docTriage 适用的页面先分诊——
+      // 分诊判 video/done/already_done 就跟分诊，其余落回原题型路线。
+      if (
+        (kind === 'quiz' || kind === 'homework' || kind === 'document') &&
+        isDocTriageApplicable(context.doc ?? null, context.win ?? null)
+      ) {
+        const misfireTriage = await triageDocumentLeaf({
+          doc: context.doc ?? null,
+          win: context.win ?? null,
+          signal: context.signal,
+          logger: context.logger,
+        });
+        if (misfireTriage.kind === 'video') {
+          kind = 'video';
+        } else if (misfireTriage.kind === 'done') {
+          return { outcome: 'done', reason: misfireTriage.reason };
+        } else if (misfireTriage.kind === 'already_done') {
+          return { outcome: 'already_done', reason: misfireTriage.reason };
+        } else if (misfireTriage.kind === 'error') {
+          return { outcome: 'error', reason: misfireTriage.reason };
+        }
+        // not_ready / skipped / not_applicable：落回原题型路线
       }
       if (kind === 'video') {
         const result = await playMediaToEnd(context.doc ?? null, {

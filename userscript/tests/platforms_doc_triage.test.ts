@@ -540,6 +540,30 @@ describe('linkPlatform · unknown 叶文档分诊集成', () => {
     expect(callsOf(calls, 'studyRecord/completed')).toHaveLength(2);
   }, 15_000);
 
+  it('triages a doc leaf mis-inferred as quiz instead of skipping', async () => {
+    // 文档叶资源卡/预览区命中 WEAK quiz 类 → inferTaskKind=quiz；docTriage 适用
+    // 的 learnPage 页先分诊：文档桶 → 标记完成（真机 Blind Dates 叶的竞态回归）
+    const context = createWindow(`${UNKNOWN_LEAF_HTML}<div class="question-area">答案区</div>`);
+    const { adapter, calls } = makeDocAdapter({
+      resourceList: [
+        resource(6, 1, { uid: '2096891231815413906' }),
+        resource(6, 1, { uid: '2096891231815413907' }),
+      ],
+      afterList: [
+        resource(6, 1, { uid: '2096891231815413906', studyStatus: 1 }),
+        resource(6, 1, { uid: '2096891231815413907', studyStatus: 1 }),
+      ],
+    });
+    setGmAdapterForTest(adapter);
+    const result = await zhidaoPlatform.solveCurrentPage!({
+      doc: context.doc,
+      win: context.win,
+      task: null,
+    });
+    expect(result.outcome).toBe('done');
+    expect(callsOf(calls, 'studyRecord/completed')).toHaveLength(2);
+  }, 15_000);
+
   it('keeps the original skipped_unsupported reason off learnPage hosts', async () => {
     const context = createWindow('<div>未识别内容</div>', 'https://studyvideoh5.zhihuishu.com/stuStudy?recruitAndCourseId=1');
     const { adapter, calls } = makeDocAdapter({});

@@ -4,6 +4,16 @@
 
 ---
 
+## Userscript v1.0.0-rc.17（2026-12-27）
+
+文档叶真机验证收尾（Blind Dates 叶竞态回归）：
+
+- `[fix]` 文档叶误判 quiz/document：learnPage 文档叶的资源卡/预览区命中 WEAK quiz 类（`[class*="question"]`）→ inferTaskKind=quiz 直接进 solveQuizPage，docTriage 分诊没机会跑 →「题型暂未适配」跳过；docTriage 适用的页面在 quiz/homework/document 路线前先分诊，分诊判 video/done/already_done 就跟分诊
+- `[test]` 误判分诊回归 1 项；全量 `npm run check` 972/972 通过（21 个测试文件）
+- `[chore]` 真机：rc.16 批量复跑——openTask 重定位重试生效（3 叶全部「重新定位→已打开」），Public Libraries / New York 经 docTriage 标记完成；Blind Dates 误判竞态由本修复闭环
+
+---
+
 ## Userscript v1.0.0-rc.16（2026-12-27）
 
 docTriage 真机验证暴露的两处缺口修复（AI 课程文档叶批量）：
