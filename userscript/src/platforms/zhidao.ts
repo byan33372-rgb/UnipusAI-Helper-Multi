@@ -104,7 +104,7 @@ export const zhidaoPlatform = createLinkPlatform({
   preScanExpand: {
     selector: '.el-collapse-item__header',
     rounds: 3,
-    settleMs: 350,
+    settleMs: 600,
   },
   titleSelectors: [
     // AI 智慧课程：单元/模块头在前（unitOf 也复用这组选择器），叶子标题 .title-text 在后

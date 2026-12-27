@@ -295,22 +295,30 @@ export function createLinkPlatform(config: LinkPlatformConfig): PlatformAdapter 
       }
       // 从任务页返回目录 / 刷新后，会话里的 _element 无法持久化；用当前目录 DOM
       // 重新扫描一遍，按稳定 id（或标题+单元）找回卡片再点击，避免批量第二项起全部 not_opened。
-      // 懒挂载折叠树（AI 课程）先展开再扫，否则未挂载单元的叶子永远找不到。
-      await expandCollapsedHeaders(context.doc ?? null, context.win ?? null, config);
-      const fresh = scanCatalogCards(
-        context.doc ?? null,
-        config.id,
-        profile,
-        context.win ?? null,
-        currentHref(context.win ?? null),
-      );
-      const match =
-        fresh.find((item) => item.id === task.id) ??
-        fresh.find(
-          (item) =>
-            item.l1_title === task.l1_title &&
-            String(item.unit_label ?? '') === String(task.unit_label ?? ''),
+      // 懒挂载折叠树（AI 课程）先展开再扫，否则未挂载单元的叶子永远找不到；
+      // 上一任务点击后树可能正在重渲（折叠漂移/单元标签漂移），单次扫描可能两路
+      // 匹配全空：展开+扫描最多重试 3 次。
+      let match: CatalogTask | undefined;
+      for (let attempt = 0; attempt < 3 && !match; attempt += 1) {
+        if (attempt > 0) {
+          await new Promise((resolve) => setTimeout(resolve, 1500));
+        }
+        await expandCollapsedHeaders(context.doc ?? null, context.win ?? null, config);
+        const fresh = scanCatalogCards(
+          context.doc ?? null,
+          config.id,
+          profile,
+          context.win ?? null,
+          currentHref(context.win ?? null),
         );
+        match =
+          fresh.find((item) => item.id === task.id) ??
+          fresh.find(
+            (item) =>
+              item.l1_title === task.l1_title &&
+              String(item.unit_label ?? '') === String(task.unit_label ?? ''),
+          );
+      }
       if (match?._element && match._element.isConnected) {
         context.logger?.info(`重新定位${config.displayName}任务：${match.l1_title || match.display}`);
         safeClick(match._element, context.win);

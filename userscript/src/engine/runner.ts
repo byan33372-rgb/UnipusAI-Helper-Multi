@@ -81,6 +81,7 @@ import {
   switchPlatformAccount,
 } from '../platforms/loginStore';
 import { hasPlayableMedia } from '../platforms/media';
+import { isDocTriageApplicable } from '../platforms/docTriage';
 import type {
   PlatformAdapter,
   PlatformLoginRecord,
@@ -1172,10 +1173,13 @@ export class AppRunner {
   private _isHybridMediaPage(): boolean {
     if (this._pageKind !== 'ucloud_directory') return false;
     try {
-      return hasPlayableMedia(this._doc, this._win);
+      if (hasPlayableMedia(this._doc, this._win)) return true;
     } catch {
-      return false;
+      // 媒体探测失败时落到文档叶判定
     }
+    // 文档叶页（无可见媒体）：docTriage 可分诊/标记完成，
+    // 「处理当前页 / 仅挂当前页 / 混合续跑」同样适用。
+    return isDocTriageApplicable(this._doc, this._win);
   }
 
   /**

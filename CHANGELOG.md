@@ -4,6 +4,16 @@
 
 ---
 
+## Userscript v1.0.0-rc.16（2026-12-27）
+
+docTriage 真机验证暴露的两处缺口修复（AI 课程文档叶批量）：
+
+- `[fix]` openTask 重定位竞态：上一任务点击后知识树正在重渲（折叠漂移/单元标签漂移），单次「展开+扫描」可能 id 与标题+单元两路全空 →「任务缺少可用链接，无法打开」×3；改为展开+扫描最多重试 3 次（间隔 1.5s），preScanExpand settle 350→600ms
+- `[fix]` 文档叶门禁：learnPage 文档叶页无可见媒体，「处理当前页 / 仅挂当前页 / 混合续跑」被 `_isHybridMediaPage` 门禁拒绝；新增 `isDocTriageApplicable`（learnPage URL 三段 15+ 位 ID）与媒体探测并联放行
+- `[test]` 门禁回归拆两例（learnPage 文档叶放行 / 非 learnPage 目录无媒体仍拦）；全量 `npm run check` 971/971 通过（21 个测试文件）
+
+---
+
 ## Userscript v1.0.0-rc.15（2026-12-27）
 
 智慧树 AI 课程考试页 / 文档叶 + 学习通 work/练习三条自动作答线落地（fuckZHS P2 逆向成果 userscript 化 + 真机侦察实证）：

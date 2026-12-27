@@ -140,6 +140,15 @@ export function parseLearnPageLeafUrl(href: string): Omit<DocLeafIds, 'source'> 
 }
 
 /**
+ * 该页是否是 docTriage 适用的 learnPage 文档叶页（URL 带 courseId/knowledgeId/classId 三段）。
+ * 文档叶页没有可见媒体，「处理当前页 / 仅挂当前页 / 混合续跑」的门禁靠它放行。
+ */
+export function isDocTriageApplicable(doc: Document | null, win: Window | null): boolean {
+  void doc;
+  return parseLearnPageLeafUrl(currentHref(win)) !== null;
+}
+
+/**
  * active 叶子的 data 属性兜底：属性名真机未确认（侦察只用了标题/状态选择器），
  * 按「值 = 15+ 位数字 + 属性名含 course/knowledge/node/class」模糊归类。
  */

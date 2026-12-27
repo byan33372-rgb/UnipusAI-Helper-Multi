@@ -231,8 +231,31 @@ describe('混合目录页「处理当前页」门禁', () => {
     runner.dispose();
   });
 
-  it('still rejects quickSolve on a catalog page without media', async () => {
-    const { win, doc } = createWindow('', AI_COURSE_DIR);
+  it('allows quickSolve on a learnPage doc-leaf page without media', async () => {
+    // 文档叶页：无可见媒体但 docTriage 适用（learnPage 三段 15+ 位 ID）→ 门禁放行
+    const { win, doc } = createWindow(
+      '',
+      'https://ai-smart-course-student-pro.zhihuishu.com/learnPage/2096891214711042048/2026842557996208128/271723?mapUid=2003347311261462528',
+    );
+    const runner = new AppRunner({
+      win,
+      doc,
+      config: { ...DEFAULT_CONFIG },
+      platform: {
+        ...zhidaoCatalogPlatform(),
+        solveCurrentPage: async () => ({ outcome: 'done' as const }),
+      },
+    });
+    const result = await runner.quickSolve();
+    expect(result.ok).toBe(true);
+    runner.dispose();
+  });
+
+  it('still rejects quickSolve on a catalog page without media or doc-leaf ids', async () => {
+    const { win, doc } = createWindow(
+      '',
+      'https://studyvideoh5.zhihuishu.com/stuStudy?recruitAndCourseId=1',
+    );
     const runner = new AppRunner({
       win,
       doc,
